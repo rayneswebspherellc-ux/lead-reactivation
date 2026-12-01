@@ -21,6 +21,14 @@ export function mergeIntoLeads(conversations: Conversation[]): Lead[] {
     if (ra !== rb) parent[rb] = ra;
   };
 
+  // A number or email written in many different chats is not one person's (an office line,
+  // a developer's hotline, the agent's own number): it must not join them all into one lead.
+  const seen = new Map<string, number>();
+  const keysOf = (c: Conversation) => [
+    ...c.phones.map((p) => `p:${p.replace(/^\+/, "")}`),
+    ...c.emails.map((e) => `e:${e}`),
+  ];
+  for (const c of conversations) if (!c.isGroup) for (const k of new Set(keysOf(c))) seen.set(k, (seen.get(k) ?? 0) + 1);
   const owner = new Map<string, number>();
   conversations.forEach((c, i) => {
     if (c.isGroup) return;
@@ -30,6 +38,7 @@ export function mergeIntoLeads(conversations: Conversation[]): Lead[] {
       ...(c.profileUrl ? [`u:${c.profileUrl.toLowerCase().replace(/\/$/, "")}`] : []),
     ];
     for (const k of keys) {
+      if ((seen.get(k) ?? 0) > 5) continue;
       const prev = owner.get(k);
       if (prev === undefined) owner.set(k, i);
       else union(prev, i);

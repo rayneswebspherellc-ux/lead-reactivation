@@ -61,7 +61,14 @@ export class Importer {
   private readonly selfHints = new Map<Channel, Set<string>>();
   private readonly warnings: ImportWarning[] = [];
   private readonly htmlArchives = new Set<string>();
-  private readonly partNames = new Map<string, Map<string, number>>();
+  /** Per chat: how many exports of it we have seen, and which of them already hold each file name. */
+  private readonly partNames = new Map<string, { count: number; files: Map<string, Set<number>> }>();
+  private readonly dupArchives = new Set<string>();
+  /** WhatsApp chats whose dates alone cannot say day/month order; read at finish() using the other chats' order. */
+  private readonly pendingWa: { path: string; bytes: Uint8Array; archive: string; inArchive: boolean }[] = [];
+  private readonly waOrders = { dmy: 0, mdy: 0 };
+  private waOrder: "dmy" | "mdy" | undefined;
+  private waOrderGuessed = false;
   private readonly stats: ImportStats = {
     filesSeen: 0,
     filesRead: 0,
@@ -133,6 +140,13 @@ export class Importer {
           : null;
         if (res) {
           parts = [res.part];
+          if (res.undated > 0) {
+            this.warn(
+              "html_export",
+              path,
+              `${res.undated} message(s) had a date we could not read (export language?). Exporting again in English or as JSON may help.`,
+            );
+          }
           if (res.owner) this.addSelfHint(res.part.channel, res.owner);
         } else if (!this.htmlArchives.has(archive)) {
           this.htmlArchives.add(archive);
@@ -148,13 +162,22 @@ export class Importer {
         if (looksLikeLinkedInMessages(text)) parts = parseLinkedInMessages(text);
       } else if (lower.endsWith(".txt") || !inArchive) {
         if (looksLikeWhatsApp(text)) {
-          const { part, ambiguousDates } = parseWhatsApp(text, path, {
+          const { part, ambiguousDates, order } = parseWhatsApp(text, path, {
             timeZoneOffsetMinutes: this.opts.timeZoneOffsetMinutes,
-            fallbackDateOrder: this.opts.fallbackDateOrder,
-            title: titleFromFileName(path) ?? titleFromFileName(archive) ?? undefined,
+            fallbackDateOrder: this.waOrder ?? this.opts.fallbackDateOrder,
+            // iPhone ZIPs unzipped into folders: ".../WhatsApp Chat - Ali Khan/_chat.txt".
+            title: titleFromFileName(path) ?? titleFromFileName(path.split("/").slice(0, -1).join("/")) ?? titleFromFileName(archive) ?? undefined,
           });
+          // All chats come from the agent's own phone(s), so they share one date order:
+          // a short chat on "03/04" is read the way the agent's other chats are.
+          if (ambiguousDates && !this.waOrder) {
+            this.pendingWa.push({ path, bytes, archive, inArchive });
+            this.stats.filesSeen--;
+            return;
+          }
+          if (!ambiguousDates && order !== "ymd") this.waOrders[order]++;
           parts = [part];
-          if (ambiguousDates) {
+          if (ambiguousDates && this.waOrderGuessed) {
             this.warn(
               "ambiguous_dates",
               path,
@@ -180,8 +203,10 @@ export class Importer {
     // it came in, and finish() keeps one copy of each chat, so nothing is counted
     // twice. Only chat files are checked, so identical settings files stay quiet.
     const sig = fnv1a(bytes);
-    if (this.seenFiles.has(sig)) {
-      this.warn("duplicate_file", path, "This file was already added; each chat is counted once.");
+    if (this.seenFiles.has(sig) && !this.dupArchives.has(archive)) {
+      // One line per dropped file, not one per chat inside it (a re-dropped export holds thousands).
+      this.dupArchives.add(archive);
+      this.warn("duplicate_file", archive, "Some chats in this file were already added; each chat is counted once.");
     }
     this.seenFiles.add(sig);
     this.stats.filesRead++;
@@ -195,10 +220,21 @@ export class Importer {
     for (const part of parts) {
       // A chat's files never repeat within one export (message_1, message_2 …).
       // The same file name again for the same chat means a second export.
-      let names = this.partNames.get(part.threadKey);
-      if (!names) this.partNames.set(part.threadKey, (names = new Map()));
-      const generation = names.get(fileName) ?? 0;
-      names.set(fileName, generation + 1);
+      // Put the file in the newest export of this chat that does not have it yet, so an older
+      // export dropped first does not capture the newer export's message_3 (its oldest messages).
+      let info = this.partNames.get(part.threadKey);
+      if (!info) this.partNames.set(part.threadKey, (info = { count: 0, files: new Map() }));
+      let has = info.files.get(fileName);
+      if (!has) info.files.set(fileName, (has = new Set()));
+      let generation = -1;
+      for (let g = info.count - 1; g >= 0; g--) {
+        if (!has.has(g)) {
+          generation = g;
+          break;
+        }
+      }
+      if (generation < 0) generation = info.count++;
+      has.add(generation);
       const key = `${part.threadKey}\u0000${generation}`;
       let acc = this.threads.get(key);
       if (!acc) {
@@ -238,14 +274,28 @@ export class Importer {
 
   /** Build conversations and leads. Can be called again with selfNames after asking the agent. */
   finish(options: FinishOptions = {}): ImportResult {
+    if (this.pendingWa.length) {
+      const { dmy, mdy } = this.waOrders;
+      this.waOrder = dmy > mdy ? "dmy" : mdy > dmy ? "mdy" : (this.opts.fallbackDateOrder ?? "dmy");
+      this.waOrderGuessed = dmy === mdy;
+      for (const e of this.pendingWa.splice(0)) this.addEntry(e.path, e.bytes, e.archive, e.inArchive);
+    }
     // The same chat from two exports (exported again months later): keep the
     // newer export, which already holds the full history.
     const newest = new Map<string, ThreadAccumulator>();
-    for (const t of this.threads.values()) {
-      const prev = newest.get(t.threadKey);
-      if (!prev || t.lastAt > prev.lastAt || (t.lastAt === prev.lastAt && t.total > prev.total)) {
-        newest.set(t.threadKey, t);
-      }
+    const copies = new Map<string, ThreadAccumulator[]>();
+    for (const t of this.threads.values()) copies.set(t.threadKey, [...(copies.get(t.threadKey) ?? []), t]);
+    for (const [key, list] of copies) {
+      list.sort((a, b) => b.lastAt - a.lastAt || b.total - a.total);
+      newest.set(key, list[0]!);
+      // Two WhatsApp contacts saved under the same name are two chats, not one chat exported twice:
+      // a real re-export starts with the same first message.
+      list.slice(1).forEach((t, i) => {
+        const a = t.head[0];
+        const b = list[0]!.head[0];
+        const sameChat = a && b && a.at === b.at && a.sender === b.sender;
+        if (t.channel === "whatsapp" && !sameChat) newest.set(`${key}\u0001${i + 1}`, t);
+      });
     }
     const byChannel = new Map<Channel, ThreadAccumulator[]>();
     for (const t of newest.values()) {
@@ -283,9 +333,18 @@ export class Importer {
       );
     }
 
-    const conversations: Conversation[] = [];
+    // Numbers the agent wrote (their own, an office line) must never join two leads.
+    const agentPhones = new Set<string>();
     for (const t of newest.values()) {
-      conversations.push(buildConversation(t, selfKeys.get(t.channel)));
+      const keys = selfKeys.get(t.channel);
+      if (keys) for (const [k, s] of t.senders) if (keys.has(k)) for (const p of s.phones) agentPhones.add(p.replace(/^\+/, ""));
+    }
+    const conversations: Conversation[] = [];
+    for (const [key, t] of newest) {
+      const c = buildConversation(t, selfKeys.get(t.channel));
+      if (key !== t.threadKey) c.id += `-${key.split("\u0001")[1]}`;
+      c.phones = c.phones.filter((p) => !agentPhones.has(p.replace(/^\+/, "")));
+      conversations.push(c);
     }
     const warnings = dedupeWarnings(this.warnings);
     return {
@@ -320,8 +379,13 @@ function detectSelf(threads: ThreadAccumulator[]): Set<string> {
     voted++;
   }
   if (voted) {
-    const [best, n] = [...votes.entries()].sort((a, b) => b[1] - a[1])[0]!;
-    if (n >= voted * 0.6) return new Set([best]);
+    // Every name that writes in many chats named after someone else is the agent: agents often
+    // export from both their personal WhatsApp and WhatsApp Business (two names).
+    const counterparts = new Set(threads.map((t) => t.counterpart).filter(Boolean));
+    const strong = [...votes.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .filter(([k, n], i) => i === 0 || (n >= Math.max(3, voted * 0.1) && !counterparts.has(k)));
+    if (strong.reduce((s, [, n]) => s + n, 0) >= voted * 0.6) return new Set(strong.map(([k]) => k));
   }
   if (threads.length < 2) return new Set();
   const counts = new Map<string, number>();

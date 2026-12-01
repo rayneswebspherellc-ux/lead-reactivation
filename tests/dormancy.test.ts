@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findDeadLeads } from "../src/lib/dormancy";
+import { tierOf } from "../src/lib/tiers";
 import { Importer } from "../src/lib/import";
 import { NOW, metaThread, zip } from "./helpers";
 
@@ -110,5 +111,46 @@ describe("lessons from a real Facebook inbox", () => {
     expect(by("Short Renter").signals).toContain("rent");
     expect(by("Real Buyer").prescore).toBeGreaterThan(by("Old Friend").prescore);
     expect(by("Real Buyer").prescore).toBeGreaterThan(by("Church Member").prescore);
+  });
+});
+
+describe("lessons from 10-year test inboxes (pre-launch QA)", () => {
+  it("keeps developers, past clients and people who bought elsewhere out of 'Contact today'", async () => {
+    const all = await leads({
+      dev: metaThread({
+        me: ME,
+        them: "Developer Rep",
+        messages: [["them", 60, "New launch in JVC, 2 bed from AED 1.1M, 5% commission, register your clients today. Interested?"]],
+      }),
+      bought: metaThread({
+        me: ME,
+        them: "Bought Elsewhere",
+        messages: [
+          ["me", 62, "Hi, any update on the 3 bed villa?"],
+          ["them", 61, "Thanks but we already bought through another agent"],
+          ["them", 61, "Thank you 🙏"],
+        ],
+      }),
+      client: metaThread({
+        me: ME,
+        them: "Past Client",
+        messages: [
+          ["them", 70, "Can we view the 2 bed apartment on Saturday? Budget AED 1.5M"],
+          ["them", 61, "We got the keys today!! Thank you so much"],
+        ],
+      }),
+      stopBy: metaThread({
+        me: ME,
+        them: "Office Visitor",
+        messages: [["them", 60, "Looking to buy a 2 bed apartment, budget AED 2M. Can I stop by your office this week?"]],
+      }),
+    });
+    const verdicts = findDeadLeads(all, { now: NOW, quietDays: 30 });
+    const by = (name: string) => verdicts.find((v) => all.find((l) => l.id === v.leadId)!.name === name)!;
+    expect(by("Developer Rep")).toMatchObject({ status: "excluded", excludeReason: "industry" });
+    expect(by("Bought Elsewhere")).toMatchObject({ status: "excluded", excludeReason: "moved_on" });
+    expect(tierOf(by("Past Client"))).toBe("later");
+    expect(by("Office Visitor").status).toBe("dead");
+    expect(tierOf(by("Office Visitor"))).toBe("today");
   });
 });

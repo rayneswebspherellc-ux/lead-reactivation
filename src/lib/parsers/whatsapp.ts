@@ -120,7 +120,8 @@ function classify(body: string, marked: boolean): MessageKind {
 /** "WhatsApp Chat with John Smith.txt", "WhatsApp Chat - John Smith.zip", "دردشة واتساب مع …" → "John Smith". */
 export function titleFromFileName(path: string): string | null {
   const base = path.split(/[\\/]/).pop() ?? "";
-  const noExt = base.replace(/\.(txt|zip)$/i, "");
+  // A second download of the same chat: "WhatsApp Chat with John (1).txt", "... - Copy.zip".
+  const noExt = base.replace(/\.(txt|zip)$/i, "").replace(/\s*(\(\d+\)|- copy(\s*\(\d+\))?)$/i, "");
   const m =
     /^whatsapp chat (?:with|-|–)\s*(.+)$/i.exec(noExt) ??
     /^(?:دردشة|محادثة) واتساب مع\s*(.+)$/.exec(noExt) ??
@@ -140,7 +141,7 @@ export function parseWhatsApp(
   text: string,
   path: string,
   opts: WhatsAppOptions = {},
-): { part: ThreadPart; ambiguousDates: boolean } {
+): { part: ThreadPart; ambiguousDates: boolean; order: DateOrder } {
   const lines = text.split(/\r\n|\r|\n/);
   const entries: { head: Header; body: string }[] = [];
   for (const line of lines) {
@@ -186,7 +187,8 @@ export function parseWhatsApp(
     // System lines ("John added Mary", the encryption notice) have no "Name: ".
     // iPhone writes the encryption notice under the chat name, marked with U+200E.
     const kind: MessageKind = sender ? classify(msg, head.marked) : "system";
-    if (sender && kind === "system" && ENCRYPTION_NOTICE_RE.test(msg)) sender = null;
+    // iPhone writes every system line ("X created group", the encryption notice) under the chat's name.
+    if (sender && kind === "system" && (ENCRYPTION_NOTICE_RE.test(msg) || (opts.title && nameKey(sender) === nameKey(opts.title)))) sender = null;
     if (sender) senders.add(sender);
     messages.push({ sender, at, text: msg.trim(), kind });
   }
@@ -203,5 +205,6 @@ export function parseWhatsApp(
       messages,
     },
     ambiguousDates: ambiguous && entries.length > 0,
+    order,
   };
 }
