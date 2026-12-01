@@ -1,3 +1,4 @@
+import { findAmounts, mergeAmounts } from "./money";
 import { extractEmails, extractPhones, nameKey } from "./text";
 import type { Channel, RawMessage, ThreadPart } from "./types";
 
@@ -21,6 +22,8 @@ export interface SenderStats {
   lastTextAt: number | null;
   phones: Set<string>;
   emails: Set<string>;
+  /** Highest budget-sized amount this sender wrote, per currency. */
+  amounts: Map<string, number>;
 }
 
 function same(a: RawMessage, b: RawMessage): boolean {
@@ -84,6 +87,7 @@ export class ThreadAccumulator {
           lastTextAt: null,
           phones: new Set(),
           emails: new Set(),
+          amounts: new Map(),
         };
         this.senders.set(key, s);
       }
@@ -97,6 +101,7 @@ export class ThreadAccumulator {
           for (const p of extractPhones(m.text)) s.phones.add(p);
           for (const e of extractEmails(m.text)) s.emails.add(e);
         }
+        if (/\d/.test(m.text) || /[٠-٩]/.test(m.text)) mergeAmounts(s.amounts, findAmounts(m.text));
       }
     }
 

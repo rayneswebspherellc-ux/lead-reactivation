@@ -12,35 +12,42 @@ Copy the `database_id` it prints into `wrangler.jsonc` (replacing the zeros), th
 npm run db:migrate:remote
 ```
 
-## 2. Add the secrets (each command asks you to paste the value; it is never shown or saved in the code)
-| Secret | Where to get it | Command |
-|---|---|---|
-| `OPENAI_API_KEY` | platform.openai.com → API keys. A separate key for this app is best, with a monthly spending limit. | `npx wrangler secret put OPENAI_API_KEY` |
-| `DATA_ENCRYPTION_SECRET` | Make one: run `openssl rand -base64 48` and paste the result. Keep a private copy; never change it once agents have saved data. | `npx wrangler secret put DATA_ENCRYPTION_SECRET` |
-| `RESEND_API_KEY` | resend.com → API Keys (the domain rayneswebsphere.com is already verified). Sends the sign-in codes. | `npx wrangler secret put RESEND_API_KEY` |
-| `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` | See step 3. | `npx wrangler secret put GOOGLE_CLIENT_ID`, then `npx wrangler secret put GOOGLE_CLIENT_SECRET` |
+## 2. Add the secrets (Cloudflare dashboard → Workers & Pages → `lead-reactivation` → Settings → Variables and Secrets → Add → type **Secret**)
+You paste each value there yourself. Never in a chat. After adding them, redeploy (Deployments → latest → Retry, or push to `main`).
 
-## 3. Google sign-in (about 10 minutes)
-1. Go to console.cloud.google.com → create a project called "Lead Reactivation".
-2. Google Auth Platform (OAuth consent screen): app name "Lead Reactivation by RaynesWebSphere", your support email, and the privacy policy link `https://<app address>/privacy`. Audience: External.
-3. Clients → Create client → Web application.
-   - Authorised JavaScript origin: `https://<app address>`
-   - Authorised redirect URI: `https://<app address>/api/auth/google/callback`
-4. Copy the Client ID and Client secret into the two secrets above.
-5. Publish the app (from "Testing" to "In production") so any agent can sign in.
+| Secret | Where to get it | Needed for |
+|---|---|---|
+| `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` | Step 3 below. Free. | "Continue with Google" |
+| `RESEND_API_KEY` | resend.com → API Keys (rayneswebsphere.com is already verified). | Emailed sign-in codes |
+| `ANTHROPIC_API_KEY` | platform.claude.com → API keys. Make a key just for this app. Billing → set a **monthly spend limit** (e.g. $5). | The AI read (Claude) |
+| `DATA_ENCRYPTION_SECRET` | Run `openssl rand -base64 48` and paste the result. Keep a private copy; never change it. | Saved leads (later) |
+
+Optional plain variable (type **Text**, not secret): `ANTHROPIC_MODEL`. Not set = **Claude Opus 5.5** (`claude-opus-5-5`, about 4 US cents per lead read, so roughly 120 reads for $5). Set it to `claude-sonnet-5-5` for about half the cost per read. `OPENAI_API_KEY` is only used if no Anthropic key is set.
+
+## 3. Google sign-in (free, about 10 minutes)
+1. console.cloud.google.com → top bar → New project → name it "RWS Lead Revive".
+2. Menu → **Google Auth Platform** → Get started.
+   - Branding: app name "RWS Lead Revive", your support email, home page `https://rwsleadrevive.com`, privacy policy `https://rwsleadrevive.com/privacy`, authorised domain `rwsleadrevive.com`.
+   - Audience: **External**.
+   - Data access: add the scopes `openid`, `.../auth/userinfo.email`, `.../auth/userinfo.profile` (all three are "non-sensitive", so Google does not need to review the app).
+3. **Clients → Create client → Web application** (name "Website").
+   - Authorised JavaScript origins: `https://rwsleadrevive.com`
+   - Authorised redirect URIs: `https://rwsleadrevive.com/api/auth/google/callback` (exactly this; no `www`, no slash at the end)
+   - Create, then copy the **Client ID** and **Client secret** into the two secrets in step 2.
+4. Audience → **Publish app** (from "Testing" to "In production"). In Testing only listed test users can sign in. With only the three basic scopes, publishing is immediate.
+5. Redeploy, open `https://rwsleadrevive.com`, press "Continue with Google".
+
+The app has one public address: `https://rwsleadrevive.com` (`APP_URL` in `wrangler.jsonc`). `www.rwsleadrevive.com` and the old workers.dev address forward there automatically, so Google sign-in works whichever one a visitor types.
 
 ## 4. Deploy
-```
-npm run deploy
-```
-Then set the public address, so Google sends people back to the right place: add `"APP_URL": "https://<app address>"` under `vars` in `wrangler.jsonc` and deploy again.
+Pushing to `main` redeploys if Cloudflare is connected to the GitHub repo (Settings → Build). Otherwise, from the folder: `npm run deploy`.
 
-## 5. Abuse protection (Cloudflare dashboard, once there is a custom domain)
-Security → WAF → Rate limiting rules → Create:
-- **Sign-in:** URI path starts with `/api/auth/`. Limit: **20 requests per minute per IP**, then block for 10 minutes.
-- **AI read:** URI path equals `/api/read-lead`. Limit: **60 requests per minute per IP**, then block for 10 minutes.
+## 5. Abuse protection
+Built into the app (nothing to set): each agent gets up to 300 AI reads an hour and 2,000 a day; the whole app stops at 600 AI reads a day (protects the credit); sign-in codes are limited to 5 per email per hour and 300 per hour for the whole app; each code allows 5 tries, counted safely even when guesses arrive at once.
 
-A real agent never comes close. Pressing "Let AI read the top 20" sends 20 requests over about half a minute. The app also limits each signed-in agent to 300 AI reads an hour and 2,000 a day, far above real use, so nobody can burn the OpenAI credit. Only signed-in agents can use the AI read at all.
+Optional Cloudflare rule (Security → WAF → Rate limiting), gentle enough for a whole office on one connection:
+- URI path equals `/api/read-lead`: **30 requests per 10 seconds per IP**, block for 10 seconds.
+Do not add long blocks; a brokerage onboarding together shares one IP.
 
 ## 6. Before inviting agents
 - Test sign-in with Google and with an email code on a real phone.

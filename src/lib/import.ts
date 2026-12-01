@@ -1,6 +1,7 @@
 import { ThreadAccumulator } from "./accumulator";
 import { chunks, isZip, readZip, concat, type ByteSource } from "./archive";
 import { mergeIntoLeads } from "./identity";
+import { mergeAmounts, toAmounts } from "./money";
 import { findGenericThreads } from "./parsers/generic-json";
 import { looksLikeLinkedInMessages, parseLinkedInMessages } from "./parsers/linkedin";
 import { channelFromPath, looksLikeMetaThread, parseMetaThread } from "./parsers/meta";
@@ -368,6 +369,7 @@ function buildConversation(t: ThreadAccumulator, selfKeys: Set<string> | undefin
   let lastAgentTextAt: number | null = null;
   const phones = new Set<string>();
   const emails = new Set<string>();
+  const budgets = new Map<string, number>();
   for (const [k, s] of t.senders) {
     if (isSelf(k)) {
       agentText += s.text;
@@ -379,6 +381,7 @@ function buildConversation(t: ThreadAccumulator, selfKeys: Set<string> | undefin
       if (s.lastTextAt !== null) lastLeadTextAt = Math.max(lastLeadTextAt ?? -Infinity, s.lastTextAt);
       for (const p of s.phones) phones.add(p);
       for (const e of s.emails) emails.add(e);
+      for (const [currency, amount] of s.amounts) mergeAmounts(budgets, [{ currency, amount }]);
     }
   }
   // WhatsApp chats with unsaved numbers are titled with the number itself.
@@ -426,6 +429,7 @@ function buildConversation(t: ThreadAccumulator, selfKeys: Set<string> | undefin
     excerpt,
     phones: [...phones],
     emails: [...emails],
+    budgets: selfKnown && !isGroup ? toAmounts(budgets) : [],
   };
 }
 

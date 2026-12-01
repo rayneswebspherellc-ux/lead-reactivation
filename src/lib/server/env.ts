@@ -4,6 +4,8 @@ import type { Db } from "./store";
 /** Server configuration. Secrets live in Cloudflare (or .env.local for development), never in code. */
 export interface ServerEnv {
   DB?: Db;
+  ANTHROPIC_API_KEY?: string;
+  ANTHROPIC_MODEL?: string;
   OPENAI_API_KEY?: string;
   OPENAI_MODEL?: string;
   DATA_ENCRYPTION_SECRET?: string;

@@ -12,6 +12,11 @@ export const CODES_PER_EMAIL_PER_HOUR = 5;
 /** Far above what a working agent needs; only stops abuse. */
 export const AI_PER_HOUR = 300;
 export const AI_PER_DAY = 2000;
+/** Whole-app caps, so nobody can drain the AI credit or the email quota with many accounts. */
+export const AI_ALL_AGENTS_PER_DAY = 600;
+export const CODES_ALL_EMAILS_PER_HOUR = 300;
+const GLOBAL_AI = "__all_agents__";
+const GLOBAL_CODES = "__login_codes__";
 
 const HOUR = 3_600_000;
 
@@ -60,6 +65,7 @@ export async function startEmailLogin(
     .bind(email, now - HOUR)
     .first<{ n: number }>();
   if ((recent?.n ?? 0) >= CODES_PER_EMAIL_PER_HOUR) return { error: "too_many" };
+  if (!(await bump(db, GLOBAL_CODES, Math.floor(now / HOUR), CODES_ALL_EMAILS_PER_HOUR))) return { error: "too_many" };
   const code = randomCode();
   await db
     .prepare("INSERT INTO login_codes (email, code_hash, expires_at, attempts, created_at) VALUES (?, ?, ?, 0, ?)")
@@ -73,17 +79,24 @@ export type VerifyResult = { user: User } | { error: "invalid" | "expired" | "lo
 export async function verifyEmailLogin(db: Db, email: string, code: string, now = Date.now()): Promise<VerifyResult> {
   const row = await db
     .prepare(
-      "SELECT rowid AS id, code_hash, expires_at, attempts FROM login_codes WHERE email = ? ORDER BY created_at DESC LIMIT 1",
+      "SELECT rowid AS id, expires_at, attempts FROM login_codes WHERE email = ? ORDER BY created_at DESC LIMIT 1",
     )
     .bind(email)
-    .first<{ id: number; code_hash: string; expires_at: number; attempts: number }>();
+    .first<{ id: number; expires_at: number; attempts: number }>();
   if (!row) return { error: "invalid" };
   if (row.attempts >= CODE_MAX_ATTEMPTS) return { error: "locked" };
   if (row.expires_at < now) return { error: "expired" };
-  if (!/^\d{6}$/.test(code) || (await sha256(`${email}:${code}`)) !== row.code_hash) {
-    await db.prepare("UPDATE login_codes SET attempts = attempts + 1 WHERE rowid = ?").bind(row.id).run();
-    return { error: "invalid" };
-  }
+  // Spend the attempt BEFORE comparing, in one atomic step, so guesses sent
+  // all at once cannot get past the limit.
+  const spent = await db
+    .prepare("UPDATE login_codes SET attempts = attempts + 1 WHERE rowid = ? AND attempts < ? RETURNING code_hash")
+    .bind(row.id, CODE_MAX_ATTEMPTS)
+    .first<{ code_hash: string }>();
+  if (!spent) return { error: "locked" };
+  if (!/^\d{6}$/.test(code) || (await sha256(`${email}:${code}`)) !== spent.code_hash) return { error: "invalid" };
+  // One use only, even if two correct guesses race.
+  const used = await db.prepare("DELETE FROM login_codes WHERE rowid = ? RETURNING rowid").bind(row.id).first();
+  if (!used) return { error: "invalid" };
   await db.prepare("DELETE FROM login_codes WHERE email = ?").bind(email).run();
   return { user: await userForEmail(db, email, now) };
 }
@@ -165,12 +178,15 @@ export async function deleteAccount(db: Db, user: User): Promise<void> {
     ["DELETE FROM login_codes WHERE email = ?", user.email],
     ["DELETE FROM users WHERE id = ?", user.id],
   ];
-  for (const [sql, v] of stmts) await db.prepare(sql).bind(v).run();
+  const batch = (db as Db & { batch?: (s: unknown[]) => Promise<unknown> }).batch;
+  // D1 runs a batch as one transaction: all rows go, or none do.
+  if (batch) await batch.call(db, stmts.map(([sql, v]) => db.prepare(sql).bind(v)));
+  else for (const [sql, v] of stmts) await db.prepare(sql).bind(v).run();
 }
 
 /* ─── AI quota ─── */
 
-export async function consumeAiQuota(db: Db, userId: string, now = Date.now()): Promise<boolean> {
+export async function consumeAiQuota(db: Db, userId: string, now = Date.now(), allAgentsPerDay = AI_ALL_AGENTS_PER_DAY): Promise<boolean> {
   const bucket = Math.floor(now / HOUR);
   const day = await db
     .prepare("SELECT COALESCE(SUM(count), 0) AS n FROM ai_usage WHERE owner_id = ? AND bucket > ?")
@@ -181,6 +197,7 @@ export async function consumeAiQuota(db: Db, userId: string, now = Date.now()): 
     .bind(userId, bucket)
     .first<{ n: number }>();
   if ((hour?.n ?? 0) >= AI_PER_HOUR || (day?.n ?? 0) >= AI_PER_DAY) return false;
+  if (!(await bump(db, GLOBAL_AI, Math.floor(now / (24 * HOUR)), allAgentsPerDay))) return false;
   await db
     .prepare(
       "INSERT INTO ai_usage (owner_id, bucket, count) VALUES (?, ?, 1) ON CONFLICT (owner_id, bucket) DO UPDATE SET count = count + 1",
@@ -188,4 +205,15 @@ export async function consumeAiQuota(db: Db, userId: string, now = Date.now()): 
     .bind(userId, bucket)
     .run();
   return true;
+}
+
+/** Add one to a shared counter unless it is already at the limit (one atomic step). */
+async function bump(db: Db, key: string, bucket: number, limit: number): Promise<boolean> {
+  const row = await db
+    .prepare(
+      "INSERT INTO ai_usage (owner_id, bucket, count) VALUES (?, ?, 1) ON CONFLICT (owner_id, bucket) DO UPDATE SET count = count + 1 WHERE count < ? RETURNING count",
+    )
+    .bind(key, bucket, limit)
+    .first<{ count: number }>();
+  return row !== null;
 }

@@ -106,7 +106,7 @@ export default function LeadSheet({
                   Read this lead
                 </button>
                 <p className="text-body text-rws-text-secondary/60">
-                  Sends only this conversation, trimmed, to the AI. Nothing is stored.
+                  Sends only this conversation, trimmed, to the AI. Nothing is stored on our server.
                 </p>
               </div>
             )}

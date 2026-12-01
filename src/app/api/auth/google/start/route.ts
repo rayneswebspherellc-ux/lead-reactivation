@@ -6,6 +6,8 @@ import { getEnv } from "@/lib/server/env";
 export async function GET(request: Request) {
   const env = await getEnv();
   const origin = env.APP_URL ?? new URL(request.url).origin;
+  // The state cookies must be set on the same address Google returns to.
+  if (new URL(request.url).origin !== origin) return Response.redirect(`${origin}/api/auth/google/start`, 302);
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
     return Response.redirect(`${origin}/?signin=google_not_connected`, 302);
   }

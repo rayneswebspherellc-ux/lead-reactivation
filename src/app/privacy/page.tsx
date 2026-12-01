@@ -30,14 +30,14 @@ const SECTIONS: { title: string; body: (string | string[])[] }[] = [
     title: "Your Chat Files",
     body: [
       "When you add exports from Instagram, Facebook, WhatsApp, LinkedIn, TikTok or Telegram, they are opened and read inside your browser on your device. The files and the conversations in them are not sent to our servers and are not stored by us. When you close the page, start a new import, sign out or press “Delete everything”, they are gone from the app.",
-      "On your device we keep only small notes you make, such as “Contacted” or “Replied” next to a lead. These stay in your browser until you delete them.",
+      "On your device we keep only small notes you make, such as “Contacted” or “Replied” next to a lead, and the AI reads you asked for, so you do not have to ask again on your next visit. These stay in your browser until you press “Delete everything”.",
     ],
   },
   {
     title: "The AI Read",
     body: [
-      "Nothing is sent to AI unless you press a button to ask for it. When you do, we send the last part of that one person's conversation (at most 80 messages) through our server to OpenAI, our AI provider, so it can return a short summary, questions to think about and a starting message.",
-      "Our server does not store or log that conversation or the answer. We ask OpenAI not to store it for its own use. OpenAI's terms for its business API say it does not use this data to train its models by default and may keep it for a limited time to watch for abuse. We will update this page if we change AI provider.",
+      "Nothing is sent to AI unless you press a button to ask for it. When you do, we send the last part of that one person's conversation (at most 80 messages) through our server to Anthropic (the maker of Claude), our AI provider, so it can return a short summary, questions to think about and a starting message.",
+      "Our server does not store or log that conversation or the answer. Anthropic's terms for its business API say it does not use this data to train its models, and it may keep it for a limited time for safety and abuse checks. We will update this page if we change AI provider.",
     ],
   },
   {
@@ -58,7 +58,7 @@ const SECTIONS: { title: string; body: (string | string[])[] }[] = [
     body: [
       [
         "Cloudflare hosts the app and its database.",
-        "OpenAI reads a conversation when you ask for an AI read.",
+        "Anthropic (Claude) reads a conversation when you ask for an AI read.",
         "Resend sends your sign-in code emails.",
         "Google handles “Continue with Google” sign-in if you choose it.",
       ],

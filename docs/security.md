@@ -7,7 +7,7 @@ nothing useful, and that agents stay in control of their data.
 
 ## The core design: we hold as little as possible
 - **Chat exports never leave the agent's device.** They are read in a background worker inside the browser. There is no upload endpoint. The server never sees, stores or logs raw chats.
-- **The AI read is opt-in, one person at a time.** It sends only the last part of that one 1:1 conversation (at most 80 lines and 40,000 characters). Nothing is stored and nothing is logged. The OpenAI request sets `store: false`.
+- **The AI read is opt-in, one person at a time.** It sends only the last part of that one 1:1 conversation (at most 80 lines and 40,000 characters). Nothing is stored and nothing is logged on our server. It goes to Anthropic (Claude) by default; the result is kept only in the agent's own browser so the same lead is not paid for twice. Text inside a chat cannot add links to the suggested opener.
 - **No tracking or analytics scripts.** Nothing third-party runs on the page.
 - **Delete everything.** One button, available on every screen, with a confirmation. It stops the reader (dropping every chat held in memory) and wipes everything the app saved in that browser. Tested.
 
@@ -52,7 +52,7 @@ Tests (`tests/isolation.test.ts`, 7 tests) prove each point on a real SQLite dat
 ## Must happen before a public launch
 1. **Secrets and setup on Cloudflare**, done by the founder (`docs/go-live.md`): `OPENAI_API_KEY`, `DATA_ENCRYPTION_SECRET`, `RESEND_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, the D1 database, `APP_URL`.
 2. **Cloudflare rate-limit rules** on `/api/auth/*` and `/api/read-lead` (`docs/go-live.md` step 5). They are set far above real use, so agents are never limited.
-3. **OpenAI:** a separate key for this app with a monthly spending cap. Re-check OpenAI's API data terms before launch.
+3. **Anthropic:** a separate key for this app with a monthly spending cap. The app also stops at 600 AI reads a day across all agents.
 4. **Privacy policy** (`/privacy`): written in plain words from common good practice (founder decision, 20 Oct 2026: no lawyer for now). Revisit when the company can afford a legal review.
 5. **An independent security test** once sign-in is live (founder agreed).
 6. **Keep dependencies patched:** run `npm audit` before every release.

@@ -30,6 +30,36 @@ export function saveOutcome(leadId: string, outcome: string | null): Record<stri
   return all;
 }
 
+/**
+ * AI reads are kept in this browser too, so a lead read once is not paid for
+ * again on the next visit (lead ids are stable across re-imports of the same
+ * chats). "Delete everything" removes them.
+ */
+const BRIEFS_KEY = "lr.briefs.v1";
+const MAX_SAVED_BRIEFS = 3000;
+
+export function loadBriefs(): Record<string, BriefState> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(BRIEFS_KEY) ?? "{}") as Record<string, Brief>;
+    return Object.fromEntries(Object.entries(saved).map(([id, brief]) => [id, { status: "done", brief }]));
+  } catch {
+    return {};
+  }
+}
+
+export function saveBrief(leadId: string, brief: Brief): void {
+  try {
+    const all = JSON.parse(localStorage.getItem(BRIEFS_KEY) ?? "{}") as Record<string, Brief>;
+    delete all[leadId];
+    all[leadId] = brief;
+    const ids = Object.keys(all);
+    for (const id of ids.slice(0, Math.max(0, ids.length - MAX_SAVED_BRIEFS))) delete all[id];
+    localStorage.setItem(BRIEFS_KEY, JSON.stringify(all));
+  } catch {
+    // storage full or blocked: the read still shows for this visit
+  }
+}
+
 export type BriefState =
   | { status: "idle" }
   | { status: "loading" }
@@ -50,6 +80,7 @@ export async function fetchBrief(lead: Lead, verdict: Verdict): Promise<BriefSta
     if (res.status === 429) return { status: "error", reason: "rate_limited" };
     if (!res.ok) return { status: "error", reason: "failed" };
     const data = (await res.json()) as { brief: Brief };
+    saveBrief(lead.id, data.brief);
     return { status: "done", brief: data.brief };
   } catch {
     return { status: "error", reason: "failed" };

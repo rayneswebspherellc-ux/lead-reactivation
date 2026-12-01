@@ -174,3 +174,24 @@ describe("routes", () => {
     expect(res.status).toBe(403);
   });
 });
+
+describe("hardening from the pre-launch security review", () => {
+  it("parallel guesses cannot get past the 5-try limit", async () => {
+    const { db } = testDb();
+    const started = await startEmailLogin(db, "race@example.com");
+    if ("error" in started) throw new Error("no code");
+    const wrong = started.code === "000000" ? "111111" : "000000";
+    const guesses = await Promise.all(
+      Array.from({ length: 40 }, (_, i) => verifyEmailLogin(db, "race@example.com", i === 39 ? started.code : wrong)),
+    );
+    expect(guesses.filter((g) => "user" in g)).toHaveLength(0);
+    expect(await verifyEmailLogin(db, "race@example.com", started.code)).toEqual({ error: "locked" });
+  });
+
+  it("caps AI reads across all agents per day", async () => {
+    const { db } = testDb();
+    const results = [];
+    for (let i = 0; i < 5; i++) results.push(await consumeAiQuota(db, `agent-${i}`, Date.now(), 3));
+    expect(results).toEqual([true, true, true, false, false]);
+  });
+});

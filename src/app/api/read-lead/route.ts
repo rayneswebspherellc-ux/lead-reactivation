@@ -1,3 +1,4 @@
+import Anthropic from "@anthropic-ai/sdk";
 import {
   BRIEF_SCHEMA,
   SYSTEM_PROMPT,
@@ -5,6 +6,7 @@ import {
   transcriptForPrompt,
   validateBriefRequest,
   type Brief,
+  type BriefRequest,
 } from "@/lib/ai/brief";
 import { consumeAiQuota } from "@/lib/server/auth";
 import { context, forbidden, json, notConfigured, sameOrigin, unauthorised } from "@/lib/server/http";
@@ -12,7 +14,7 @@ import { context, forbidden, json, notConfigured, sameOrigin, unauthorised } fro
 export { sameOrigin };
 
 /**
- * Reads one dead lead with AI, for a signed-in agent only. The browser sends
+ * Reads one dead lead with AI (Claude; OpenAI only if no Anthropic key is set), for a signed-in agent only. The browser sends
  * only that lead's trimmed transcript; nothing is stored or logged here.
  *
  * Guards: same-origin only, sign-in required (strangers cannot spend AI
@@ -27,8 +29,7 @@ export async function POST(request: Request) {
   const ctx = await context(request);
   if (!ctx) return notConfigured();
   if (!ctx.user) return unauthorised();
-  const key = ctx.env.OPENAI_API_KEY;
-  if (!key) return json({ error: "not_connected" }, 503);
+  if (!ctx.env.ANTHROPIC_API_KEY && !ctx.env.OPENAI_API_KEY) return json({ error: "not_connected" }, 503);
 
   if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY) return json({ error: "too_large" }, 413);
   let body: unknown;
@@ -43,11 +44,46 @@ export async function POST(request: Request) {
   if (typeof req === "string") return json({ error: "bad_request", detail: req }, 400);
   if (!(await consumeAiQuota(ctx.db, ctx.user.id))) return json({ error: "rate_limited" }, 429);
 
+  const raw = ctx.env.ANTHROPIC_API_KEY
+    ? await readWithClaude(ctx.env.ANTHROPIC_API_KEY, ctx.env.ANTHROPIC_MODEL, req)
+    : await readWithOpenAI(ctx.env.OPENAI_API_KEY!, ctx.env.OPENAI_MODEL, req);
+  if (!raw) return json({ error: "ai_failed" }, 502);
+  return json({ brief: sanitiseBrief(raw, req) });
+}
+
+/** Default: Claude Opus 5.5. Set ANTHROPIC_MODEL (e.g. claude-sonnet-5-5) to change it without a code change. */
+const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5";
+
+async function readWithClaude(apiKey: string, model: string | undefined, req: BriefRequest): Promise<Brief | null> {
+  const client = new Anthropic({ apiKey, maxRetries: 2, timeout: 90_000 });
+  try {
+    const msg = await client.messages.create({
+      model: model || DEFAULT_CLAUDE_MODEL,
+      max_tokens: 8000,
+      system: SYSTEM_PROMPT,
+      // A careful read, not deep research: low effort keeps each lead fast and cheap.
+      output_config: {
+        effort: "low",
+        format: { type: "json_schema", schema: BRIEF_SCHEMA.schema as unknown as Record<string, unknown> },
+      },
+      messages: [{ role: "user", content: transcriptForPrompt(req) }],
+    });
+    if (msg.stop_reason === "refusal" || msg.stop_reason === "max_tokens") return null;
+    const text = msg.content.find((b) => b.type === "text");
+    return text && text.type === "text" ? (JSON.parse(text.text) as Brief) : null;
+  } catch (e) {
+    // Log only the error class and status: never the conversation.
+    console.error("read-lead: Claude call failed", e instanceof Anthropic.APIError ? e.status : (e as Error)?.name);
+    return null;
+  }
+}
+
+async function readWithOpenAI(key: string, model: string | undefined, req: BriefRequest): Promise<Brief | null> {
   const res = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: ctx.env.OPENAI_MODEL ?? "gpt-4o-mini",
+      model: model ?? "gpt-4o-mini",
       // Ask OpenAI not to keep this exchange for its own product use.
       store: false,
       temperature: 0.2,
@@ -58,16 +94,13 @@ export async function POST(request: Request) {
       ],
     }),
   }).catch(() => null);
-
-  if (!res || !res.ok) return json({ error: "ai_failed", status: res?.status ?? 0 }, 502);
-  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  const content = data.choices?.[0]?.message?.content;
-  if (!content) return json({ error: "ai_failed" }, 502);
-  let raw: Brief;
+  if (!res || !res.ok) return null;
+  const data = (await res.json().catch(() => null)) as { choices?: { message?: { content?: string } }[] } | null;
+  const content = data?.choices?.[0]?.message?.content;
+  if (!content) return null;
   try {
-    raw = JSON.parse(content) as Brief;
+    return JSON.parse(content) as Brief;
   } catch {
-    return json({ error: "ai_failed" }, 502);
+    return null;
   }
-  return json({ brief: sanitiseBrief(raw, req) });
 }

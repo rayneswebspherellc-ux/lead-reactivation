@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import type { Verdict } from "@/lib/dormancy";
-import { fetchBrief, loadOutcomes, pool, saveOutcome, type BriefState } from "@/lib/client/store";
+import { fetchBrief, loadBriefs, loadOutcomes, pool, saveOutcome, type BriefState } from "@/lib/client/store";
+import { formatAmount, mergeAmounts, type Amount } from "@/lib/money";
 import { TIER_TEXT, plainSignals, tierOf, type Tier } from "@/lib/tiers";
 import type { Channel, Lead } from "@/lib/types";
 import type { Outcome } from "@/workers/import.worker";
@@ -18,7 +19,7 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
   const [channel, setChannel] = useState<Channel | "all">("all");
   const [shown, setShown] = useState<Record<Tier, number>>({ today: PAGE, week: PAGE, later: PAGE });
   const [openId, setOpenId] = useState<string | null>(null);
-  const [briefs, setBriefs] = useState<Record<string, BriefState>>({});
+  const [briefs, setBriefs] = useState<Record<string, BriefState>>(loadBriefs);
   // The dashboard only mounts in the browser (after files are read), so storage is available.
   const [outcomes, setOutcomes] = useState<Record<string, string>>(loadOutcomes);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
@@ -46,6 +47,31 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
   const active = outcome.verdicts.filter((v) => v.status === "active" && inChannel(v));
   const excluded = outcome.verdicts.filter((v) => v.status === "excluded" && inChannel(v));
   const deadCount = groups.today.length + groups.week.length + groups.later.length;
+  // Money on the table: budgets the quiet leads stated themselves (the AI's reading when it has one).
+  const money = useMemo(() => {
+    const totals = new Map<string, number>();
+    let people = 0;
+    for (const t of TIERS) {
+      for (const v of groups[t]) {
+        const b = briefOf(v.leadId);
+        if (b?.doNotContact) continue;
+        const own: Amount[] =
+          b?.budgetAmount && b.budgetCurrency
+            ? [{ currency: b.budgetCurrency, amount: b.budgetAmount }]
+            : (leadsById.get(v.leadId)?.budgets ?? []);
+        if (!own.length) continue;
+        people++;
+        // Per person: their highest amount in each currency, added to the total.
+        const mine = new Map<string, number>();
+        mergeAmounts(mine, own);
+        for (const [c, a] of mine) totals.set(c, (totals.get(c) ?? 0) + a);
+      }
+    }
+    const list = [...totals].map(([currency, amount]) => ({ currency, amount })).sort((a, b) => b.amount - a.amount);
+    return { people, list };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groups, leadsById]);
+
   const channels = useMemo(() => [...new Set(outcome.leads.flatMap((l) => l.channels))].sort(), [outcome.leads]);
 
   const readWithAi = async () => {
@@ -77,7 +103,12 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
 
   const open = openId ? leadsById.get(openId) : undefined;
   const openVerdict = openId ? outcome.verdicts.find((v) => v.leadId === openId) : undefined;
-  const warnings = outcome.warnings.filter((w) => w.code !== "duplicate_file");
+  // The same note for many chats is shown once, with a count.
+  const warnings = [
+    ...outcome.warnings
+      .filter((w) => w.code !== "duplicate_file")
+      .reduce((m, w) => m.set(w.detail, (m.get(w.detail) ?? 0) + 1), new Map<string, number>()),
+  ].map(([detail, n]) => ({ detail: n > 1 ? `${detail} (${n} chats)` : detail }));
   const headline =
     deadCount === 0
       ? "No one has gone quiet. Nice work."
@@ -94,6 +125,16 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
         <div className="bg-rws-box-fill rounded-2xl px-6 py-5 sm:px-10 lg:px-14">
           <p className="text-label text-rws-gold mb-3">Here is what we found</p>
           <h1 className="heading-section text-rws-text">{headline}</h1>
+          {money.people > 0 && (
+            <div className="money-line mt-5 pt-5">
+              <p className="text-label text-rws-gold mb-2">Money left on the table</p>
+              <p className="text-stat text-rws-text">{money.list.slice(0, 3).map(formatAmount).join(" · ")}</p>
+              <p className="text-body text-rws-text-secondary/80 mt-2">
+                {plural(money.people, "quiet lead", "quiet leads")} told you a budget in their own words. That is what they
+                said they would spend, added up.
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="px-1 sm:px-6 lg:px-10 pt-5 grid gap-4 md:grid-cols-3">

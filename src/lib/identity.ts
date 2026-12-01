@@ -1,3 +1,4 @@
+import { mergeAmounts, toAmounts } from "./money";
 import type { Channel, Conversation, Lead } from "./types";
 
 /**
@@ -54,6 +55,11 @@ export function mergeIntoLeads(conversations: Conversation[]): Lead[] {
       phones: [...new Set(convs.flatMap((c) => c.phones))],
       emails: [...new Set(convs.flatMap((c) => c.emails))],
       channels: [...new Set(convs.map((c) => c.channel))] as Channel[],
+      budgets: (() => {
+        const m = new Map<string, number>();
+        for (const c of convs) mergeAmounts(m, c.budgets ?? []);
+        return toAmounts(m);
+      })(),
     };
   });
 }

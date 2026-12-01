@@ -35,6 +35,8 @@ const modelAnswer: Brief = {
   opener: "Hi Sara, you asked about a 2 bed in Dubai Marina. Are you still looking?",
   language: "English",
   doNotContact: false,
+  budgetAmount: 1_800_000,
+  budgetCurrency: "aed",
 };
 
 describe("AI brief rules", () => {
@@ -45,6 +47,8 @@ describe("AI brief rules", () => {
     expect(b.wanted.timeline).toBeNull();
     expect(b.evidence).toEqual([{ point: "Gave a budget", quote: "budget AED 1.8M" }]);
     expect(b.thinkAbout).toHaveLength(3);
+    expect([b.budgetAmount, b.budgetCurrency]).toEqual([1_800_000, "AED"]);
+    expect(sanitiseBrief({ ...modelAnswer, budgetCurrency: "DOGE" }, req).budgetAmount).toBeNull();
   });
 
   it("rejects requests that are empty, too long or malformed", () => {
@@ -134,6 +138,36 @@ describe("POST /api/read-lead", () => {
     expect(sent.response_format.json_schema.strict).toBe(true);
     expect(sent.store).toBe(false);
     expect(sent.messages[1].content).toContain("LEAD: Looking for a 2 bed in Dubai Marina");
+  });
+
+  it("uses Claude when an Anthropic key is set, with structured output and no conversation in logs", async () => {
+    await signedIn({ ANTHROPIC_API_KEY: "test-key", OPENAI_API_KEY: "other" });
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          id: "msg_1",
+          type: "message",
+          role: "assistant",
+          model: "claude-opus-5-5",
+          content: [{ type: "text", text: JSON.stringify(modelAnswer) }],
+          stop_reason: "end_turn",
+          stop_sequence: null,
+          usage: { input_tokens: 10, output_tokens: 10 },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await call(req);
+    expect(res.status).toBe(200);
+    const { brief } = (await res.json()) as { brief: Brief };
+    expect(brief.budgetCurrency).toBe("AED");
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toContain("api.anthropic.com/v1/messages");
+    const sent = JSON.parse(init.body as string);
+    expect(sent.model).toBe("claude-opus-5-5");
+    expect(sent.output_config.format.type).toBe("json_schema");
+    expect(sent.messages[0].content).toContain("LEAD: Looking for a 2 bed in Dubai Marina");
   });
 
   it("refuses bad input before calling the model", async () => {

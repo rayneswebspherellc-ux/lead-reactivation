@@ -89,6 +89,8 @@ export interface Conversation {
   /** Phone numbers and emails the lead wrote in the chat, normalised. */
   phones: string[];
   emails: string[];
+  /** Budget-sized amounts the lead wrote (highest per currency). Never the agent's. */
+  budgets: { currency: string; amount: number }[];
 }
 
 export interface Lead {
@@ -98,6 +100,8 @@ export interface Lead {
   phones: string[];
   emails: string[];
   channels: Channel[];
+  /** Highest budget per currency across all their chats. */
+  budgets: { currency: string; amount: number }[];
 }
 
 export interface ImportWarning {
