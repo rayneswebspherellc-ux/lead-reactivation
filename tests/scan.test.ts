@@ -1,0 +1,194 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { POST as forgetRoute } from "../src/app/api/scan/forget/route";
+import { POST as resultsRoute } from "../src/app/api/scan/results/route";
+import { POST as startRoute } from "../src/app/api/scan/start/route";
+import { POST as statusRoute } from "../src/app/api/scan/status/route";
+import { POST as emailStart } from "../src/app/api/auth/email/start/route";
+import { sanitiseScan, scanItemFor, type ScanResult } from "../src/lib/ai/scan";
+import { Importer } from "../src/lib/import";
+import { createSession, userForGoogle } from "../src/lib/server/auth";
+import { setTestEnv, type ServerEnv } from "../src/lib/server/env";
+import { testDb } from "./db";
+import { NOW } from "./helpers";
+
+async function leadsFrom(files: Record<string, string>) {
+  const imp = new Importer();
+  for (const [name, text] of Object.entries(files)) await imp.addFile(name, new TextEncoder().encode(text));
+  return imp.finish().leads;
+}
+
+const answer: ScanResult = {
+  isLead: true,
+  category: "prospect",
+  priority: "today",
+  priorityReason: "Asked to view a villa and never got a reply.",
+  interest: 80,
+  likelihood: 75,
+  who: "buyer",
+  wanted: { area: "Arabian Ranches", propertyType: "villa", budget: "AED 4M", timeline: null },
+  stage: "asked for a viewing",
+  whyCold: "Possibly the reply was missed.",
+  summary: "Buyer for a villa in Arabian Ranches.",
+  evidence: [{ point: "Asked to view", quote: "Can I view it" }, { point: "Made up", quote: "I will pay cash today" }],
+  thinkAbout: ["Is there still a villa near AED 4M?"],
+  opener: "Hi Sara, still looking in Arabian Ranches? see www.example.com",
+  language: "English",
+  doNotContact: false,
+  budgetAmount: 4_000_000,
+  budgetCurrency: "AED",
+};
+
+describe("which conversations the AI reads (facts only, no rules)", () => {
+  it("sends every quiet chat where the other person wrote anything, and says why others are not sent", async () => {
+    const old = "01/06/2026";
+    const leads = await leadsFrom({
+      "WhatsApp Chat with Sara.txt": `${old}, 10:00 - Sara: Hi, villa in Arabian Ranches? Can I view it\n${old}, 10:30 - Layla: Hello\n`,
+      "WhatsApp Chat with Mo.txt": `${old}, 10:00 - Mo: Price?\n${old}, 10:30 - Layla: Hello Mo\n`,
+      "WhatsApp Chat with Friend.txt": `${old}, 10:00 - Friend: how is your mum\n${old}, 10:30 - Layla: fine\n`,
+      "WhatsApp Chat with Silent.txt": `${old}, 10:00 - Layla: New launch!\n${old}, 10:01 - Layla: Hello?\n`,
+    });
+    const by = (n: string) => scanItemFor(leads.find((l) => l.name === n)!, NOW, 30);
+    // No rule hides "Price?" or a friend: the AI decides.
+    expect("request" in by("Sara") && "request" in by("Mo") && "request" in by("Friend")).toBe(true);
+    expect(by("Silent")).toEqual({ skip: "nothing_from_them" });
+    expect(scanItemFor(leads.find((l) => l.name === "Sara")!, Date.UTC(2026, 5, 10), 30)).toEqual({ skip: "still_talking" });
+  });
+
+  it("keeps the AI honest: fake quotes and links are removed, a lead is never hidden", () => {
+    const req = {
+      leadName: "Sara",
+      channels: [],
+      daysSilent: 60,
+      pattern: "lead_waiting" as const,
+      lines: [{ from: "lead" as const, date: "2026-06-01", channel: "whatsapp" as const, text: "Hi, villa? Can I view it" }],
+    };
+    const r = sanitiseScan(answer, req);
+    expect(r.evidence.map((e) => e.quote)).toEqual(["Can I view it"]);
+    expect(r.opener).not.toContain("www.");
+    expect(sanitiseScan({ ...answer, priority: "none" }, req).priority).toBe("later");
+    expect(sanitiseScan({ ...answer, doNotContact: true }, req).priority).toBe("none");
+  });
+});
+
+describe("/api/scan routes", () => {
+  let cookie = "";
+  const signedIn = async (env: Partial<ServerEnv> = {}) => {
+    const { db, raw } = testDb();
+    const u = await userForGoogle(db, { sub: "s", email: "agent@example.com", email_verified: true });
+    cookie = `lr_session=${await createSession(db, u!.id)}`;
+    setTestEnv({ DB: db, ANTHROPIC_API_KEY: "test-key", ...env });
+    return raw;
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setTestEnv(null);
+  });
+  const call = (route: (r: Request) => Promise<Response>, body: unknown, headers: Record<string, string> = {}) =>
+    route(
+      new Request("http://x/api/scan", {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "content-type": "application/json", origin: "http://x", cookie, ...headers },
+      }),
+    );
+  const item = {
+    key: "labc123",
+    request: {
+      leadName: "Sara",
+      channels: ["whatsapp"],
+      daysSilent: 60,
+      pattern: "lead_waiting",
+      lines: [{ from: "lead", date: "2026-06-01", channel: "whatsapp", text: "Hi, villa? Can I view it" }],
+    },
+  };
+  const batch = (status: string) => ({
+    id: "msgbatch_1",
+    type: "message_batch",
+    processing_status: status,
+    request_counts: { processing: status === "ended" ? 0 : 1, succeeded: status === "ended" ? 1 : 0, errored: 0, canceled: 0, expired: 0 },
+    created_at: "2026-12-02T00:00:00Z",
+    expires_at: "2026-12-03T00:00:00Z",
+    ended_at: status === "ended" ? "2026-12-02T00:10:00Z" : null,
+    archived_at: null,
+    cancel_initiated_at: null,
+    results_url: status === "ended" ? "https://api.anthropic.com/v1/messages/batches/msgbatch_1/results" : null,
+  });
+
+  it("sends a batch to Claude Haiku with the reading instructions, and stores no chat text", async () => {
+    const raw = await signedIn();
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(batch("in_progress")), { status: 200, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await call(startRoute, { items: [item] });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ batchId: "msgbatch_1" });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toContain("/v1/messages/batches");
+    const sent = JSON.parse(init.body as string);
+    expect(sent.requests[0].custom_id).toBe("labc123");
+    expect(sent.requests[0].params.model).toBe("claude-haiku-5-5");
+    expect(sent.requests[0].params.output_config.format.schema.required).toContain("isLead");
+    const rows = raw.prepare("SELECT * FROM scans").all();
+    expect(rows).toHaveLength(1);
+    expect(JSON.stringify(rows)).not.toContain("villa");
+  });
+
+  it("reports progress, returns the answers, then deletes the batch at Anthropic", async () => {
+    await signedIn();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(batch("in_progress")), { status: 200, headers: { "content-type": "application/json" } })));
+    await call(startRoute, { items: [item] });
+
+    const line = JSON.stringify({
+      custom_id: "labc123",
+      result: {
+        type: "succeeded",
+        message: {
+          id: "m",
+          type: "message",
+          role: "assistant",
+          model: "claude-haiku-5-5",
+          content: [{ type: "text", text: JSON.stringify(answer) }],
+          stop_reason: "end_turn",
+          stop_sequence: null,
+          usage: { input_tokens: 900, output_tokens: 300 },
+        },
+      },
+    });
+    const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      if (u.endsWith("/results")) return new Response(line + "\n", { status: 200, headers: { "content-type": "application/binary" } });
+      if (init?.method === "DELETE") return new Response(JSON.stringify({ id: "msgbatch_1", type: "message_batch_deleted" }), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify(batch("ended")), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const status = await (await call(statusRoute, {})).json();
+    expect(status.batches).toEqual([{ batchId: "msgbatch_1", items: 1, done: 1, ended: true }]);
+    const results = await (await call(resultsRoute, { batchId: "msgbatch_1" })).json();
+    expect(results.answers[0].key).toBe("labc123");
+    expect(results.answers[0].answer.priority).toBe("today");
+    expect((await call(forgetRoute, { batchId: "msgbatch_1" })).status).toBe(200);
+    expect(fetchMock.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === "DELETE")).toBe(true);
+    expect((await (await call(statusRoute, {})).json()).batches).toEqual([]);
+  });
+
+  it("another agent cannot read someone else's batch", async () => {
+    await signedIn();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(batch("in_progress")), { status: 200, headers: { "content-type": "application/json" } })));
+    await call(startRoute, { items: [item] });
+    cookie = "lr_session=not-a-session";
+    expect((await call(resultsRoute, { batchId: "msgbatch_1" })).status).toBe(401);
+  });
+
+  it("refuses bad keys, other websites and agents who are not on the invite list", async () => {
+    await signedIn({ ALLOWED_EMAILS: "boss@example.com, someone@example.com" });
+    vi.stubGlobal("fetch", vi.fn());
+    expect((await call(startRoute, { items: [item] })).status).toBe(401);
+    await signedIn();
+    expect((await call(startRoute, { items: [{ ...item, key: "../x" }] })).status).toBe(400);
+    expect((await call(startRoute, { items: [item] }, { origin: "https://evil.example" })).status).toBe(403);
+    setTestEnv({ DB: testDb().db, RESEND_API_KEY: "k", ALLOWED_EMAILS: "boss@example.com" });
+    const r = await call(emailStart, { email: "stranger@example.com" });
+    expect(r.status).toBe(403);
+    expect(await r.json()).toEqual({ error: "not_invited" });
+  });
+});

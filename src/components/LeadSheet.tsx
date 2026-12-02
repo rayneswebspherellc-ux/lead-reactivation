@@ -1,25 +1,32 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Verdict } from "@/lib/dormancy";
 import type { BriefState } from "@/lib/client/store";
 import type { Lead } from "@/lib/types";
-import { CHANNEL_NAMES, EXCLUDE_NAMES, OUTCOMES, daysLabel } from "./labels";
+import { CHANNEL_NAMES, OUTCOMES, daysLabel } from "./labels";
 
 const SHOW_MESSAGES = 30;
 
 export default function LeadSheet({
   lead,
-  verdict,
+  facts,
   brief,
+  deep,
+  note,
+  canRead,
   outcome,
   onOutcome,
   onRead,
   onClose,
 }: {
   lead: Lead;
-  verdict: Verdict;
+  facts: { daysSilent: number; lastFrom: "lead" | "agent" | null };
+  /** The AI's read: from reading every chat, or the in-depth read when the agent asked for one. */
   brief: BriefState;
+  deep: boolean;
+  /** One line at the top: the AI's reason, or why this chat was not read. */
+  note?: string;
+  canRead: boolean;
   outcome?: string;
   onOutcome: (id: string | null) => void;
   onRead: () => void;
@@ -41,7 +48,7 @@ export default function LeadSheet({
   }, [onClose]);
 
   const messages = lead.conversations
-    .filter((c) => !c.isGroup)
+    .filter((c) => !c.isGroup || c.participants.length <= 5)
     .flatMap((c) => c.excerpt.map((m) => ({ ...m, channel: c.channel })))
     .filter((m) => m.from !== "system")
     .sort((a, b) => a.at - b.at)
@@ -74,8 +81,8 @@ export default function LeadSheet({
               {lead.name}
             </h2>
             <p className="text-caption text-rws-text-secondary/70 mt-2">
-              {lead.channels.map((c) => CHANNEL_NAMES[c]).join(" · ")} · silent {daysLabel(verdict.daysSilent)} ·{" "}
-              {verdict.pattern === "lead_waiting" ? "they wrote last" : "you wrote last"}
+              {lead.channels.map((c) => CHANNEL_NAMES[c]).join(" · ")} · silent {daysLabel(facts.daysSilent)}
+              {facts.lastFrom ? (facts.lastFrom === "lead" ? " · they wrote last" : " · you wrote last") : ""}
             </p>
           </div>
           <button ref={closeBtn} type="button" className="btn-outline shrink-0" onClick={onClose}>
@@ -84,9 +91,7 @@ export default function LeadSheet({
         </div>
 
         <div className="px-1 sm:px-4 py-6 flex flex-col gap-8">
-          {verdict.status === "excluded" && verdict.excludeReason && (
-            <p className="text-body text-rws-gold">{EXCLUDE_NAMES[verdict.excludeReason]}.</p>
-          )}
+          {note && <p className="text-body-lg text-rws-gold">{note}</p>}
 
           {(lead.phones.length > 0 || lead.emails.length > 0) && (
             <p className="text-body text-rws-text-secondary/80">
@@ -102,11 +107,11 @@ export default function LeadSheet({
             </h3>
             {brief.status === "idle" && (
               <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                <button type="button" className="btn-gold self-start" onClick={onRead} disabled={verdict.status === "excluded"}>
+                <button type="button" className="btn-gold self-start" onClick={onRead} disabled={!canRead}>
                   Read this lead
                 </button>
                 <p className="text-body text-rws-text-secondary/60">
-                  Sends only this conversation, trimmed, to the AI. Nothing is stored on our server.
+                  Sends only this conversation to the AI. Nothing is stored on our server.
                 </p>
               </div>
             )}
@@ -126,10 +131,10 @@ export default function LeadSheet({
                   <p className="text-body text-rws-gold">The conversation suggests this lead should not be contacted.</p>
                 )}
                 <p className="text-body-lg text-rws-text">{done.summary}</p>
-                <div className="grid sm:grid-cols-2 gap-4">
+                {(done.interest > 0 || done.likelihood > 0) && <div className="grid sm:grid-cols-2 gap-4">
                   <Meter label="Interest" value={done.interest} />
                   <Meter label="Likelihood" value={done.likelihood} />
-                </div>
+                </div>}
                 <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-3">
                   <Fact term="Stage" value={done.stage} />
                   <Fact term="Looking to" value={done.who === "unclear" ? null : done.who} />
@@ -138,10 +143,12 @@ export default function LeadSheet({
                   <Fact term="Budget" value={done.wanted.budget} />
                   <Fact term="Timeline" value={done.wanted.timeline} />
                 </dl>
-                <p className="text-body text-rws-text-secondary/80">
-                  <span className="text-label text-rws-text-secondary/60 mr-3">Why it went cold</span>
-                  {done.whyCold}
-                </p>
+                {done.whyCold && (
+                  <p className="text-body text-rws-text-secondary/80">
+                    <span className="text-label text-rws-text-secondary/60 mr-3">Why it went cold</span>
+                    {done.whyCold}
+                  </p>
+                )}
                 {done.evidence.length > 0 && (
                   <ul className="flex flex-col gap-3">
                     {done.evidence.map((e) => (
@@ -189,6 +196,16 @@ export default function LeadSheet({
                         </a>
                       )}
                     </div>
+                  </div>
+                )}
+                {!deep && canRead && (
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-4 border-t border-rws-box-border pt-5">
+                    <button type="button" className="btn-outline self-start" onClick={onRead}>
+                      Read in more depth
+                    </button>
+                    <p className="text-body text-rws-text-secondary/60">
+                      Our most careful AI reads this conversation again, slower and deeper.
+                    </p>
                   </div>
                 )}
               </>

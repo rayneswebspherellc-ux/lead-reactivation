@@ -1,11 +1,10 @@
 /// <reference lib="webworker" />
-import { findDeadLeads, type Verdict } from "@/lib/dormancy";
 import { Importer, type ImportOptions, type ImportResult } from "@/lib/import";
 import type { Channel, Lead } from "@/lib/types";
 
 /**
  * Reads the dropped files off the main thread, so the page stays responsive on
- * multi-GB exports. Nothing here talks to the network: chats stay on the device.
+ * multi-GB exports. Nothing here talks to the network.
  */
 
 export type ToWorker =
@@ -14,7 +13,6 @@ export type ToWorker =
 
 export interface Outcome {
   leads: Lead[];
-  verdicts: Verdict[];
   needsSelf: ImportResult["needsSelf"];
   self: ImportResult["self"];
   warnings: ImportResult["warnings"];
@@ -33,10 +31,9 @@ function post(m: FromWorker) {
   ctx.postMessage(m);
 }
 
-function outcome(res: ImportResult, quietDays: number): Outcome {
+function outcome(res: ImportResult): Outcome {
   return {
     leads: res.leads,
-    verdicts: findDeadLeads(res.leads, { now: Date.now(), quietDays }),
     needsSelf: res.needsSelf,
     self: res.self,
     warnings: res.warnings,
@@ -94,10 +91,10 @@ ctx.onmessage = async (e: MessageEvent<ToWorker>) => {
         );
         doneBytes += file.size;
       }
-      post({ type: "result", outcome: outcome(importer.finish(), msg.quietDays) });
+      post({ type: "result", outcome: outcome(importer.finish()) });
     } else if (msg.type === "finish") {
       if (!importer) throw new Error("Nothing has been read yet.");
-      post({ type: "result", outcome: outcome(importer.finish({ selfNames: msg.selfNames }), msg.quietDays) });
+      post({ type: "result", outcome: outcome(importer.finish({ selfNames: msg.selfNames })) });
     }
   } catch (err) {
     post({ type: "error", message: err instanceof Error ? err.message : String(err) });

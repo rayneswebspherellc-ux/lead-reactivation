@@ -1,122 +1,150 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import type { Verdict } from "@/lib/dormancy";
-import { fetchBrief, loadBriefs, loadOutcomes, pool, saveOutcome, type BriefState } from "@/lib/client/store";
-import { formatAmount, mergeAmounts, type Amount } from "@/lib/money";
-import { TIER_TEXT, plainSignals, tierOf, type Tier } from "@/lib/tiers";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { scanItemFor, type ScanItem, type ScanResult, type SkipReason } from "@/lib/ai/scan";
+import { loadScanResults, pendingKeys, runScan, type ScanProgress } from "@/lib/client/scan";
+import { fetchBrief, loadBriefs, loadOutcomes, saveOutcome, type BriefState } from "@/lib/client/store";
+import { formatAmount, mergeAmounts } from "@/lib/money";
+import { TIER_TEXT, tierOf, type Tier } from "@/lib/tiers";
 import type { Channel, Lead } from "@/lib/types";
 import type { Outcome } from "@/workers/import.worker";
-import { CHANNEL_NAMES, EXCLUDE_NAMES, OUTCOMES, daysLabel } from "./labels";
+import { CATEGORY_NAMES, CHANNEL_NAMES, OUTCOMES, SKIP_NAMES, daysLabel } from "./labels";
 import LeadSheet from "./LeadSheet";
 
 const PAGE = 12;
-const AI_BATCH = 20;
 const TIERS: Tier[] = ["today", "week", "later"];
+const DAY = 86_400_000;
+
+interface Skipped {
+  leadId: string;
+  reason: SkipReason;
+  daysSilent: number;
+}
 
 export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; quietDays: number }) {
+  const [now] = useState(() => Date.now());
   const leadsById = useMemo(() => new Map(outcome.leads.map((l) => [l.id, l])), [outcome.leads]);
+
+  // Which conversations the AI reads. Facts only: quiet, and the other person said something.
+  const plan = useMemo(() => {
+    const items: ScanItem[] = [];
+    const skipped: Skipped[] = [];
+    for (const lead of outcome.leads) {
+      const it = scanItemFor(lead, now, quietDays);
+      if ("skip" in it) {
+        const lastAt = Math.max(...lead.conversations.map((c) => c.lastAt));
+        skipped.push({ leadId: lead.id, reason: it.skip, daysSilent: Math.floor((now - lastAt) / DAY) });
+      } else items.push(it);
+    }
+    return { items, skipped, byLead: new Map(items.map((i) => [i.leadId, i])) };
+  }, [outcome.leads, now, quietDays]);
+
+  const [results, setResults] = useState<Record<string, ScanResult>>(loadScanResults);
+  const [deep, setDeep] = useState<Record<string, BriefState>>(loadBriefs);
+  const [outcomes, setOutcomes] = useState<Record<string, string>>(loadOutcomes);
+  const [progress, setProgress] = useState<ScanProgress | null>(null);
   const [channel, setChannel] = useState<Channel | "all">("all");
   const [shown, setShown] = useState<Record<Tier, number>>({ today: PAGE, week: PAGE, later: PAGE });
   const [openId, setOpenId] = useState<string | null>(null);
-  const [briefs, setBriefs] = useState<Record<string, BriefState>>(loadBriefs);
-  // The dashboard only mounts in the browser (after files are read), so storage is available.
-  const [outcomes, setOutcomes] = useState<Record<string, string>>(loadOutcomes);
-  const [aiNotice, setAiNotice] = useState<string | null>(null);
-  const [aiRunning, setAiRunning] = useState(false);
+  const abort = useRef<AbortController | null>(null);
 
-  const briefOf = (id: string) => {
-    const b = briefs[id];
-    return b?.status === "done" ? b.brief : null;
+  const startScan = (send: boolean) => {
+    abort.current?.abort();
+    const ac = new AbortController();
+    abort.current = ac;
+    void runScan(plan.items, {
+      send,
+      signal: ac.signal,
+      onResults: (add) => setResults((r) => ({ ...r, ...add })),
+      onProgress: setProgress,
+    });
   };
 
-  const inChannel = (v: Verdict) => channel === "all" || leadsById.get(v.leadId)!.channels.includes(channel);
-
-  const groups = useMemo(() => {
-    const g: Record<Tier, Verdict[]> = { today: [], week: [], later: [] };
-    for (const v of outcome.verdicts) {
-      if (v.status !== "dead" || !inChannel(v)) continue;
-      g[tierOf(v, briefOf(v.leadId))].push(v);
-    }
-    const score = (v: Verdict) => briefOf(v.leadId)?.likelihood ?? v.prescore;
-    for (const t of TIERS) g[t].sort((a, b) => score(b) - score(a));
-    return g;
+  // Coming back: collect answers to conversations sent on an earlier visit (nothing new is sent).
+  useEffect(() => {
+    const pending = pendingKeys();
+    if (plan.items.some((i) => pending.has(i.key))) startScan(false);
+    return () => abort.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [outcome.verdicts, briefs, channel, leadsById]);
+  }, [plan]);
 
-  const active = outcome.verdicts.filter((v) => v.status === "active" && inChannel(v));
-  const excluded = outcome.verdicts.filter((v) => v.status === "excluded" && inChannel(v));
-  const deadCount = groups.today.length + groups.week.length + groups.later.length;
-  // Money on the table: budgets the quiet leads stated themselves (the AI's reading when it has one).
+  const inChannel = (id: string) => channel === "all" || leadsById.get(id)!.channels.includes(channel);
+
+  const view = useMemo(() => {
+    const groups: Record<Tier, ScanItem[]> = { today: [], week: [], later: [] };
+    const notLeads: ScanItem[] = [];
+    const unread: ScanItem[] = [];
+    for (const it of plan.items) {
+      const r = results[it.leadId];
+      if (!r) {
+        unread.push(it);
+        continue;
+      }
+      if (!inChannel(it.leadId)) continue;
+      const t = tierOf(r);
+      if (t) groups[t].push(it);
+      else notLeads.push(it);
+    }
+    const score = (it: ScanItem) => results[it.leadId]!.likelihood;
+    for (const t of TIERS) groups[t].sort((a, b) => score(b) - score(a) || a.request.daysSilent - b.request.daysSilent);
+    return { groups, notLeads, unread };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan, results, channel, leadsById]);
+
+  // Money on the table: budgets the leads stated themselves, as the AI read them.
   const money = useMemo(() => {
     const totals = new Map<string, number>();
     let people = 0;
     for (const t of TIERS) {
-      for (const v of groups[t]) {
-        const b = briefOf(v.leadId);
-        if (b?.doNotContact) continue;
-        const own: Amount[] =
-          b?.budgetAmount && b.budgetCurrency
-            ? [{ currency: b.budgetCurrency, amount: b.budgetAmount }]
-            : (leadsById.get(v.leadId)?.budgets ?? []);
-        if (!own.length) continue;
+      for (const it of view.groups[t]) {
+        const r = results[it.leadId]!;
+        if (r.doNotContact || !r.budgetAmount || !r.budgetCurrency) continue;
         people++;
-        // Per person: their highest amount in each currency, added to the total.
-        const mine = new Map<string, number>();
-        mergeAmounts(mine, own);
-        for (const [c, a] of mine) totals.set(c, (totals.get(c) ?? 0) + a);
+        const one = new Map<string, number>();
+        mergeAmounts(one, [{ currency: r.budgetCurrency, amount: r.budgetAmount }]);
+        for (const [c, a] of one) totals.set(c, (totals.get(c) ?? 0) + a);
       }
     }
-    const list = [...totals].map(([currency, amount]) => ({ currency, amount })).sort((a, b) => b.amount - a.amount);
-    return { people, list };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groups, leadsById]);
+    return { people, list: [...totals].map(([currency, amount]) => ({ currency, amount })).sort((a, b) => b.amount - a.amount) };
+  }, [view, results]);
 
+  const total = plan.items.length;
+  const read = total - view.unread.length;
+  const leadCount = view.groups.today.length + view.groups.week.length + view.groups.later.length;
+  const running = progress?.running ?? false;
+  const failedIds = new Set(progress?.failedLeadIds ?? []);
+  const notRead = plan.skipped.filter((s) => inChannel(s.leadId));
   const channels = useMemo(() => [...new Set(outcome.leads.flatMap((l) => l.channels))].sort(), [outcome.leads]);
 
-  const readWithAi = async () => {
-    const todo = [...groups.today, ...groups.week, ...groups.later]
-      .filter((v) => briefs[v.leadId]?.status !== "done")
-      .slice(0, AI_BATCH);
-    if (!todo.length) return;
-    setAiRunning(true);
-    setAiNotice(null);
-    setBriefs((b) => ({ ...b, ...Object.fromEntries(todo.map((v) => [v.leadId, { status: "loading" }])) }));
-    await pool(todo, 3, async (v) => {
-      const state = await fetchBrief(leadsById.get(v.leadId)!, v);
-      setBriefs((b) => ({ ...b, [v.leadId]: state }));
-      if (state.status === "error" && state.reason !== "failed") {
-        setAiNotice(
-          state.reason === "not_connected"
-            ? "The AI read is not switched on yet, so the order below comes from the conversations alone."
-            : "Too many AI reads in a short time. Please wait a few minutes and try again.",
-        );
-        return false;
-      }
-      return true;
-    });
-    setBriefs((b) =>
-      Object.fromEntries(Object.entries(b).map(([k, s]) => [k, s.status === "loading" ? { status: "idle" } : s])),
-    );
-    setAiRunning(false);
-  };
+  const headline =
+    total === 0
+      ? "No conversations have gone quiet. Nice work."
+      : read === 0
+        ? `${plural(total, "conversation", "conversations")} went quiet. Let AI read every one of them.`
+        : read < total
+          ? `AI has read ${read.toLocaleString()} of ${plural(total, "quiet conversation", "quiet conversations")} and found ${plural(leadCount, "real lead", "real leads")} so far.`
+          : leadCount === 0
+            ? `AI read all ${plural(total, "quiet conversation", "quiet conversations")}. None look like a real estate lead.`
+            : `AI read all ${plural(total, "quiet conversation", "quiet conversations")} and found ${plural(leadCount, "real lead", "real leads")}.${
+                view.groups.today.length ? ` Start with ${plural(view.groups.today.length, "person", "people", true)} today.` : " Start with this week's list."
+              }`;
 
   const open = openId ? leadsById.get(openId) : undefined;
-  const openVerdict = openId ? outcome.verdicts.find((v) => v.leadId === openId) : undefined;
-  // The same note for many chats is shown once, with a count.
+  const openItem = openId ? plan.byLead.get(openId) : undefined;
+  const openResult = openId ? results[openId] : undefined;
+  const openDeep = openId ? deep[openId] : undefined;
+  const openSkip = openId ? plan.skipped.find((s) => s.leadId === openId) : undefined;
+  const openBrief: BriefState =
+    openDeep && openDeep.status !== "idle" && !(openDeep.status === "error" && openResult)
+      ? openDeep
+      : openResult
+        ? { status: "done", brief: openResult }
+        : { status: "idle" };
   const warnings = [
     ...outcome.warnings
       .filter((w) => w.code !== "duplicate_file")
       .reduce((m, w) => m.set(w.detail, (m.get(w.detail) ?? 0) + 1), new Map<string, number>()),
   ].map(([detail, n]) => ({ detail: n > 1 ? `${detail} (${n} chats)` : detail }));
-  const headline =
-    deadCount === 0
-      ? "No one has gone quiet. Nice work."
-      : groups.today.length > 0
-        ? `${plural(deadCount, "person", "people")} went quiet. Start with ${plural(groups.today.length, "person", "people", true)} today.`
-        : groups.week.length > 0
-          ? `${plural(deadCount, "person", "people")} went quiet. None need you urgently; start with this week's list.`
-          : `${plural(deadCount, "person", "people")} went quiet. None showed clear interest in property, so nothing is urgent.`;
 
   return (
     <div className="flex flex-col gap-10">
@@ -125,33 +153,86 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
         <div className="bg-rws-box-fill rounded-2xl px-6 py-5 sm:px-10 lg:px-14">
           <p className="text-label text-rws-gold mb-3">Here is what we found</p>
           <h1 className="heading-section text-rws-text">{headline}</h1>
+
           {money.people > 0 && (
             <div className="money-line mt-5 pt-5">
               <p className="text-label text-rws-gold mb-2">Money left on the table</p>
               <p className="text-stat text-rws-text">{money.list.slice(0, 3).map(formatAmount).join(" · ")}</p>
               <p className="text-body text-rws-text-secondary/80 mt-2">
-                {plural(money.people, "quiet lead", "quiet leads")} told you a budget in their own words. That is what they
-                said they would spend, added up.
+                {plural(money.people, "lead", "leads")} told you a budget in their own words. That is what they said they would
+                spend, added up.
               </p>
+            </div>
+          )}
+
+          {total > 0 && ((read < total && !running) || running || progress?.error || (failedIds.size > 0 && !running)) && (
+            <div className="money-line mt-5 pt-5 flex flex-col gap-4">
+              {read < total && !running && (
+                <>
+                  <button type="button" className="btn-gold self-start" onClick={() => startScan(true)}>
+                    {read === 0
+                      ? `Let AI read all ${total.toLocaleString()} conversations`
+                      : `Read the other ${(total - read).toLocaleString()} conversations`}
+                  </button>
+                  <p className="text-body text-rws-text-secondary/80">
+                    Claude, Anthropic&apos;s AI, reads each conversation (up to its latest 120 messages) and tells you who is a
+                    real lead, how soon to contact them and why. The chats pass through our server to the AI and are not
+                    stored by us; we have them deleted at Anthropic once your results are in.
+                  </p>
+                </>
+              )}
+              {running && (
+                <div className="flex flex-col gap-3" role="status" aria-live="polite">
+                  <p className="text-body-lg text-rws-text">
+                    AI is reading your conversations: {read.toLocaleString()} of {total.toLocaleString()} done.
+                  </p>
+                  <span className="meter" aria-hidden="true">
+                    <span style={{ width: `${Math.max(2, Math.round((read / total) * 100))}%` }} />
+                  </span>
+                  <p className="text-body text-rws-text-secondary/70">
+                    This usually takes 5 to 60 minutes. Leads appear below as soon as they are read. You can close this page:
+                    the reading carries on, and the results are picked up the next time you add the same files.
+                  </p>
+                </div>
+              )}
+              {progress?.error && (
+                <p className="text-body text-rws-gold" role="status">
+                  {progress.error === "not_connected"
+                    ? "The AI is not connected yet (no Anthropic key on the server)."
+                    : progress.error === "rate_limited"
+                      ? "Today's reading limit is reached. Please try again tomorrow."
+                      : progress.error === "signed_out"
+                        ? "You were signed out. Please sign in again; the reading carries on meanwhile."
+                        : "The connection to the AI dropped. Press the button again to carry on; nothing is sent twice."}
+                </p>
+              )}
+              {failedIds.size > 0 && !running && (
+                <p className="text-body text-rws-gold">
+                  The AI could not read {plural(failedIds.size, "conversation", "conversations")}. They are listed below under
+                  &ldquo;Not read&rdquo;, so you can open them yourself.
+                </p>
+              )}
             </div>
           )}
         </div>
 
-        <div className="px-1 sm:px-6 lg:px-10 pt-5 grid gap-4 md:grid-cols-3">
-          {TIERS.map((t) => (
-            <a key={t} href={`#tier-${t}`} className={`tier-tile tier-tile--${t} rounded-2xl px-5 py-5 flex flex-col gap-2`}>
-              <span className="flex items-baseline justify-between gap-3">
-                <span className="text-label">{TIER_TEXT[t].title}</span>
-                <span className="text-stat">{groups[t].length}</span>
-              </span>
-              <span className="text-body text-rws-text-secondary/80">{TIER_TEXT[t].line}</span>
-            </a>
-          ))}
-        </div>
+        {read > 0 && (
+          <div className="px-1 sm:px-6 lg:px-10 pt-5 grid gap-4 md:grid-cols-3">
+            {TIERS.map((t) => (
+              <a key={t} href={`#tier-${t}`} className={`tier-tile tier-tile--${t} rounded-2xl px-5 py-5 flex flex-col gap-2`}>
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className="text-label">{TIER_TEXT[t].title}</span>
+                  <span className="text-stat">{view.groups[t].length}</span>
+                </span>
+                <span className="text-body text-rws-text-secondary/80">{TIER_TEXT[t].line}</span>
+              </a>
+            ))}
+          </div>
+        )}
 
         <p className="px-2 sm:px-6 lg:px-10 pt-5 text-caption text-rws-text-secondary/60">
-          Quiet means no message for {quietDays}+ days · Still talking: {active.length} · Left out: {excluded.length} ·{" "}
-          {outcome.stats.messages.toLocaleString()} messages read on this device
+          Quiet means no message for {quietDays}+ days · {total.toLocaleString()} quiet conversations for the AI ·{" "}
+          {outcome.stats.messages.toLocaleString()} messages opened on this device
         </p>
 
         {warnings.length > 0 && (
@@ -186,7 +267,7 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
       </section>
 
       {/* Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      {channels.length > 1 && (
         <div className="flex items-center gap-3">
           <label className="text-label text-rws-text-secondary/70" htmlFor="channel-filter">
             Show
@@ -205,50 +286,41 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
             ))}
           </select>
         </div>
-        {deadCount > 0 && (
-          <button type="button" className="btn-gold" onClick={readWithAi} disabled={aiRunning}>
-            {aiRunning ? "Reading…" : `Let AI read the top ${Math.min(AI_BATCH, deadCount)}`}
-          </button>
-        )}
-      </div>
-      {aiNotice && (
-        <p role="status" className="-mt-6 text-body text-rws-gold">
-          {aiNotice}
-        </p>
       )}
 
       {/* Tiers */}
       {TIERS.map((t) =>
-        groups[t].length === 0 ? null : (
+        view.groups[t].length === 0 ? null : (
           <section key={t} id={`tier-${t}`} className="border border-rws-box-border rounded-3xl p-4 sm:p-5 lg:p-6 scroll-mt-6">
             <div className="bg-rws-box-fill rounded-2xl px-6 py-4 sm:px-10 sm:py-5 lg:px-14 mb-5 flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="heading-section text-rws-text">
-                {TIER_TEXT[t].title} <span className="text-rws-gold">({groups[t].length})</span>
+                {TIER_TEXT[t].title} <span className="text-rws-gold">({view.groups[t].length})</span>
               </h2>
               <p className="text-body text-rws-text-secondary/70">{TIER_TEXT[t].line}</p>
             </div>
             <ul className="grid gap-3 lg:grid-cols-2">
-              {groups[t].slice(0, shown[t]).map((v, i) => (
+              {view.groups[t].slice(0, shown[t]).map((it, i) => (
                 <LeadCard
-                  key={v.leadId}
-                  lead={leadsById.get(v.leadId)!}
-                  verdict={v}
+                  key={it.leadId}
+                  lead={leadsById.get(it.leadId)!}
+                  item={it}
+                  result={results[it.leadId]!}
+                  deepRead={deep[it.leadId]?.status === "done"}
                   tier={t}
-                  brief={briefs[v.leadId]}
-                  outcome={outcomes[v.leadId]}
+                  outcome={outcomes[it.leadId]}
                   filled={i % 2 === 0}
-                  onOpen={() => setOpenId(v.leadId)}
+                  onOpen={() => setOpenId(it.leadId)}
                 />
               ))}
             </ul>
-            {shown[t] < groups[t].length && (
+            {shown[t] < view.groups[t].length && (
               <div className="mt-6 flex justify-center">
                 <button
                   type="button"
                   className="btn-outline"
                   onClick={() => setShown((s) => ({ ...s, [t]: s[t] + PAGE * 2 }))}
                 >
-                  Show more ({groups[t].length - shown[t]} left)
+                  Show more ({view.groups[t].length - shown[t]} left)
                 </button>
               </div>
             )}
@@ -256,33 +328,65 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
         ),
       )}
 
-      {/* Still active and left out */}
+      {/* Everyone else, with the reason */}
       <section className="border border-rws-box-border rounded-3xl p-4 sm:p-5 lg:p-6 flex flex-col gap-3">
         <details className="rounded-2xl bg-rws-box-fill px-5 py-4">
           <summary className="heading-h4 text-rws-text cursor-pointer">
-            Still talking ({active.length}) <span className="text-body text-rws-text-secondary/60">· not quiet yet</span>
+            Not leads, says the AI ({view.notLeads.length}){" "}
+            <span className="text-body text-rws-text-secondary/60">· and why</span>
           </summary>
-          <SmallList items={active} leads={leadsById} onOpen={setOpenId} />
+          <SmallList
+            rows={view.notLeads.map((it) => {
+              const r = results[it.leadId]!;
+              return { id: it.leadId, note: `${CATEGORY_NAMES[r.category]}${r.priorityReason ? `: ${r.priorityReason}` : ""}` };
+            })}
+            leads={leadsById}
+            onOpen={setOpenId}
+          />
         </details>
         <details className="rounded-2xl border border-rws-box-border px-5 py-4">
           <summary className="heading-h4 text-rws-text cursor-pointer">
-            Left out ({excluded.length}) <span className="text-body text-rws-text-secondary/60">· and why</span>
+            Not read ({notRead.length + failedIds.size}){" "}
+            <span className="text-body text-rws-text-secondary/60">· and why</span>
           </summary>
-          <SmallList items={excluded} leads={leadsById} onOpen={setOpenId} showReason />
+          <SmallList
+            rows={[
+              ...[...failedIds].map((id) => ({ id, note: "The AI could not read this one. Please open it yourself." })),
+              ...notRead.map((s) => ({ id: s.leadId, note: SKIP_NAMES[s.reason] })),
+            ]}
+            leads={leadsById}
+            onOpen={setOpenId}
+          />
         </details>
       </section>
 
-      {open && openVerdict && (
+      {open && (
         <LeadSheet
           lead={open}
-          verdict={openVerdict}
-          brief={briefs[open.id] ?? { status: "idle" }}
+          facts={{
+            daysSilent: openItem?.request.daysSilent ?? openSkip?.daysSilent ?? 0,
+            lastFrom: openItem ? (openItem.request.pattern === "lead_waiting" ? "lead" : "agent") : null,
+          }}
+          brief={openBrief}
+          deep={openDeep?.status === "done"}
+          note={
+            openResult
+              ? tierOf(openResult)
+                ? openResult.priorityReason
+                : `${CATEGORY_NAMES[openResult.category]}. ${openResult.priorityReason}`
+              : openSkip
+                ? SKIP_NAMES[openSkip.reason] + "."
+                : undefined
+          }
+          canRead={Boolean(openItem)}
           outcome={outcomes[open.id]}
           onOutcome={(id) => setOutcomes(saveOutcome(open.id, id))}
           onRead={async () => {
-            setBriefs((b) => ({ ...b, [open.id]: { status: "loading" } }));
-            const s = await fetchBrief(open, openVerdict);
-            setBriefs((b) => ({ ...b, [open.id]: s }));
+            if (!openItem) return;
+            const id = open.id;
+            setDeep((b) => ({ ...b, [id]: { status: "loading" } }));
+            const s = await fetchBrief(id, openItem.request);
+            setDeep((b) => ({ ...b, [id]: s }));
           }}
           onClose={() => setOpenId(null)}
         />
@@ -303,23 +407,23 @@ function initials(name: string): string {
 
 function LeadCard({
   lead,
-  verdict,
+  item,
+  result,
+  deepRead,
   tier,
-  brief,
   outcome,
   filled,
   onOpen,
 }: {
   lead: Lead;
-  verdict: Verdict;
+  item: ScanItem;
+  result: ScanResult;
+  deepRead: boolean;
   tier: Tier;
-  brief?: BriefState;
   outcome?: string;
   filled: boolean;
   onOpen: () => void;
 }) {
-  const done = brief?.status === "done" ? brief.brief : null;
-  const reasons = plainSignals(verdict);
   const outcomeLabel = OUTCOMES.find((o) => o.id === outcome)?.label;
   return (
     <li>
@@ -337,39 +441,22 @@ function LeadCard({
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="heading-h4 text-rws-text truncate max-w-full">{lead.name}</span>
             {outcomeLabel && <span className="chip chip--gold text-caption">{outcomeLabel}</span>}
+            {deepRead && <span className="chip text-caption">Read in depth</span>}
           </span>
           <span className="text-caption text-rws-text-secondary/60">
-            {lead.channels.map((c) => CHANNEL_NAMES[c]).join(" · ")} · quiet for {daysLabel(verdict.daysSilent)}
+            {lead.channels.map((c) => CHANNEL_NAMES[c]).join(" · ")} · quiet for {daysLabel(item.request.daysSilent)}
           </span>
-          {done ? (
-            <span className="text-body text-rws-text-secondary/90 line-clamp-2">
-              {done.doNotContact ? "The conversation suggests not contacting this person." : done.summary}
-            </span>
-          ) : verdict.lastLeadMessage ? (
-            <span className="text-body text-rws-text-secondary/90 line-clamp-2" dir="auto">
-              <span className="text-rws-text-secondary/50">They said: </span>
-              <bdi>{verdict.lastLeadMessage}</bdi>
-            </span>
-          ) : null}
-          {reasons.length > 0 && (
-            <span className="flex flex-wrap gap-2 pt-1">
-              {reasons.map((r) => (
-                <span key={r} className="chip text-caption">
-                  {r}
-                </span>
-              ))}
-            </span>
+          {result.priorityReason && <span className="text-body text-rws-text">{result.priorityReason}</span>}
+          {result.summary && result.summary !== result.priorityReason && (
+            <span className="text-body text-rws-text-secondary/80 line-clamp-2">{result.summary}</span>
           )}
-          {brief?.status === "loading" && <span className="text-caption text-rws-gold">AI is reading…</span>}
-          {done && (
-            <span className="flex items-center gap-3 pt-1">
-              <span className="text-caption text-rws-text-secondary/70">Chance they reply and act</span>
-              <span className="meter flex-1 max-w-40" aria-hidden="true">
-                <span style={{ width: `${done.likelihood}%` }} />
-              </span>
-              <span className="text-caption text-rws-text">{done.likelihood}%</span>
+          <span className="flex items-center gap-3 pt-1">
+            <span className="text-caption text-rws-text-secondary/70">Chance they reply and act</span>
+            <span className="meter flex-1 max-w-40" aria-hidden="true">
+              <span style={{ width: `${result.likelihood}%` }} />
             </span>
-          )}
+            <span className="text-caption text-rws-text">{result.likelihood}%</span>
+          </span>
         </span>
       </button>
     </li>
@@ -377,30 +464,22 @@ function LeadCard({
 }
 
 function SmallList({
-  items,
+  rows,
   leads,
   onOpen,
-  showReason,
 }: {
-  items: Verdict[];
+  rows: { id: string; note: string }[];
   leads: Map<string, Lead>;
   onOpen: (id: string) => void;
-  showReason?: boolean;
 }) {
-  if (!items.length) return <p className="text-body text-rws-text-secondary/60 mt-3">No one here.</p>;
+  if (!rows.length) return <p className="text-body text-rws-text-secondary/60 mt-3">No one here.</p>;
   return (
     <ul className="mt-4 flex flex-col divide-y divide-rws-box-border">
-      {items.slice(0, 200).map((v) => (
-        <li key={v.leadId}>
-          <button
-            type="button"
-            onClick={() => onOpen(v.leadId)}
-            className="w-full text-left py-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
-          >
-            <span className="text-body text-rws-text">{leads.get(v.leadId)!.name}</span>
-            <span className="text-caption text-rws-text-secondary/60">
-              {showReason && v.excludeReason ? EXCLUDE_NAMES[v.excludeReason] : `last message ${daysLabel(v.daysSilent)} ago`}
-            </span>
+      {rows.slice(0, 300).map((r) => (
+        <li key={r.id}>
+          <button type="button" onClick={() => onOpen(r.id)} className="w-full text-left py-3 flex flex-col gap-1">
+            <span className="text-body text-rws-text">{leads.get(r.id)?.name}</span>
+            <span className="text-caption text-rws-text-secondary/60">{r.note}</span>
           </button>
         </li>
       ))}

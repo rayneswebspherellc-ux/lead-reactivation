@@ -1,5 +1,4 @@
-import type { Channel, Lead } from "../types";
-import type { Verdict } from "../dormancy";
+import type { Channel } from "../types";
 
 /**
  * The AI read of one dead lead. Built only from that lead's own conversation:
@@ -8,7 +7,7 @@ import type { Verdict } from "../dormancy";
  * to think about.
  */
 
-export const MAX_LINES = 80;
+export const MAX_LINES = 120;
 export const MAX_LINE_CHARS = 1200;
 export const MAX_TOTAL_CHARS = 40_000;
 
@@ -64,41 +63,6 @@ export interface Brief {
   budgetCurrency: string | null;
 }
 
-/** Turn a lead into the smallest transcript the AI needs: 1:1 chats only, trimmed. */
-export function buildBriefRequest(lead: Lead, verdict: Verdict): BriefRequest {
-  const lines: TranscriptLine[] = lead.conversations
-    .filter((c) => !c.isGroup && c.selfKnown)
-    .flatMap((c) =>
-      c.excerpt
-        .filter((m) => m.kind === "text" && m.from !== "system" && m.text.trim())
-        .map((m) => ({
-          from: m.from as "lead" | "agent",
-          date: new Date(m.at).toISOString().slice(0, 10),
-          channel: c.channel,
-          text: m.text.length > MAX_LINE_CHARS ? m.text.slice(0, MAX_LINE_CHARS) + "…" : m.text,
-          at: m.at,
-        })),
-    )
-    .sort((a, b) => a.at - b.at)
-    .map((l) => ({ from: l.from, date: l.date, channel: l.channel, text: l.text }));
-
-  // Keep the most recent lines within the size budget.
-  let total = 0;
-  const kept: TranscriptLine[] = [];
-  for (let i = lines.length - 1; i >= 0 && kept.length < MAX_LINES; i--) {
-    total += lines[i]!.text.length;
-    if (total > MAX_TOTAL_CHARS) break;
-    kept.unshift(lines[i]!);
-  }
-  return {
-    leadName: lead.name,
-    channels: lead.channels,
-    daysSilent: verdict.daysSilent,
-    pattern: verdict.pattern ?? "went_quiet",
-    lines: kept,
-  };
-}
-
 const CHANNELS = new Set<Channel>(["instagram", "facebook", "whatsapp", "linkedin", "telegram", "tiktok", "other"]);
 
 /** Check a request from the browser before it costs anything. */
@@ -111,7 +75,7 @@ export function validateBriefRequest(body: unknown): BriefRequest | string {
   let total = 0;
   for (const l of b.lines) {
     if (!l || (l.from !== "lead" && l.from !== "agent") || typeof l.text !== "string") return "Bad line.";
-    if (l.text.length > MAX_LINE_CHARS + 1) return "Line too long.";
+    if (l.text.length > MAX_LINE_CHARS + 120) return "Line too long.";
     total += l.text.length;
   }
   if (total > MAX_TOTAL_CHARS) return "Conversation too long.";

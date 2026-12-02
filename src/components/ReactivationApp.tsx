@@ -151,13 +151,11 @@ export default function ReactivationApp() {
   return (
     <main className="min-h-dvh w-full max-w-[1920px] mx-auto px-4 sm:px-10 lg:px-[50px] py-6 sm:py-10">
       <header className="flex items-center justify-between gap-4 mb-8">
-        <div className="flex items-center gap-3">
-          <span aria-hidden="true" className="inline-flex gap-[3px]">
-            <span className="w-2.5 h-2.5 rounded-full border border-rws-gold" />
-            <span className="w-2.5 h-2.5 rounded-full border border-rws-gold" />
-            <span className="w-2.5 h-2.5 rounded-full border border-rws-gold" />
-          </span>
-          <span className="text-label text-rws-gold">Lead Reactivation</span>
+        <div className="flex items-center gap-4">
+          {/* The RaynesWebSphere logo, the same file the website's menu bar uses. */}
+          {/* eslint-disable-next-line @next/next/no-img-element -- small static logo, no image service on this host */}
+          <img src="/rws-logo.png" alt="RaynesWebSphere" width={130} height={114} className="h-14 w-auto object-contain" />
+          <span className="text-label text-rws-gold hidden sm:inline">Lead Reactivation</span>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {auth.state === "signed_in" && (
@@ -204,7 +202,7 @@ export default function ReactivationApp() {
         <section className="border border-rws-box-border rounded-3xl p-6 sm:p-10 lg:p-14" aria-live="polite">
           <h1 className="heading-section text-rws-text mb-3">Reading your conversations</h1>
           <p className="text-body text-rws-text-secondary/80 mb-8">
-            Everything is read on this device. Your chats are not uploaded.
+            Your files are opened on this device. Nothing is sent anywhere yet.
           </p>
           <div
             className="progress-track mb-3"

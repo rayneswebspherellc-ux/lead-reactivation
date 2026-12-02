@@ -63,7 +63,7 @@ Agent guides: `docs/export-guides.md`. File formats, sizes and quirks: `docs/exp
 ## 7. Tech stack (same as the website team already runs)
 - Next.js 16 + TypeScript + Tailwind v4, installable on phones (PWA).
 - Cloudflare Workers via `@opennextjs/cloudflare`; D1 for accounts, leads and results; R2 for uploads, deleted after reading.
-- AI: Claude (Opus 5.5 by default, `ANTHROPIC_MODEL` to change) for reading and drafting; OpenAI kept as a fallback.
+- AI: Claude reads every quiet conversation (Haiku 5.5 via the Batch API by default, `SCAN_MODEL` to change) and decides who is a lead, the priority and why; no rules. Opus 5.5 for "Read in more depth" (`ANTHROPIC_MODEL`). OpenAI kept as a fallback for the in-depth read only.
 - Email: Resend (already set up) for login links and the Daily Top 5.
 - **Privacy:** these are clients' private conversations. Raw files are deleted after reading, only what the lead card needs is stored, every agent's data is separate, CRM keys are encrypted, a clear privacy page. "Your leads stay yours."
 

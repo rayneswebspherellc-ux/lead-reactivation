@@ -11,7 +11,7 @@ import type { Channel, RawMessage, ThreadPart } from "./types";
  */
 
 export const HEAD = 6;
-export const TAIL = 60;
+export const TAIL = 110;
 
 export interface SenderStats {
   name: string;

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../src/app/api/read-lead/route";
-import { buildBriefRequest, sanitiseBrief, validateBriefRequest, type Brief, type BriefRequest } from "../src/lib/ai/brief";
-import { findDeadLeads } from "../src/lib/dormancy";
+import { sanitiseBrief, validateBriefRequest, type Brief, type BriefRequest } from "../src/lib/ai/brief";
+import { scanItemFor } from "../src/lib/ai/scan";
 import { Importer } from "../src/lib/import";
 import { createSession, userForGoogle } from "../src/lib/server/auth";
 import { setTestEnv, type ServerEnv } from "../src/lib/server/env";
@@ -55,11 +55,11 @@ describe("AI brief rules", () => {
     expect(validateBriefRequest(null)).toBeTypeOf("string");
     expect(validateBriefRequest({ ...req, lines: [] })).toBeTypeOf("string");
     expect(validateBriefRequest({ ...req, lines: [{ from: "x", text: "hi" }] })).toBeTypeOf("string");
-    expect(validateBriefRequest({ ...req, lines: Array(81).fill(req.lines[0]) })).toBeTypeOf("string");
+    expect(validateBriefRequest({ ...req, lines: Array(121).fill(req.lines[0]) })).toBeTypeOf("string");
     expect(validateBriefRequest(req)).toMatchObject({ leadName: "Sara Khan" });
   });
 
-  it("sends only 1:1 text messages from the lead's own chats, newest within budget", async () => {
+  it("sends the whole quiet chat, with photos and voice notes described, never system lines", async () => {
     const imp = new Importer();
     await imp.addFile(
       "WhatsApp Chat with Sara.txt",
@@ -70,10 +70,15 @@ describe("AI brief rules", () => {
       ),
     );
     const res = imp.finish();
-    const [v] = findDeadLeads(res.leads, { now: NOW });
-    const r = buildBriefRequest(res.leads[0]!, v!);
-    expect(r.lines.map((l) => l.from)).toEqual(["lead", "agent"]);
-    expect(r.lines[0]!.text).toBe("Hi, villa in Arabian Ranches?");
+    const item = scanItemFor(res.leads[0]!, NOW, 30);
+    if (!("request" in item)) throw new Error("not sent");
+    expect(item.request.lines.map((l) => l.from)).toEqual(["lead", "lead", "agent"]);
+    expect(item.request.lines.map((l) => l.text)).toEqual([
+      "Hi, villa in Arabian Ranches?",
+      "[sent a photo, video, voice note or file]",
+      "Hello Sara",
+    ]);
+    expect(item.request.pattern).toBe("went_quiet");
   });
 });
 

@@ -1,8 +1,6 @@
 "use client";
 
-import { buildBriefRequest, type Brief } from "../ai/brief";
-import type { Verdict } from "../dormancy";
-import type { Lead } from "../types";
+import type { Brief, BriefRequest } from "../ai/brief";
 
 /**
  * Outcomes (contacted, replied…) are remembered on this device only, keyed by
@@ -66,9 +64,8 @@ export type BriefState =
   | { status: "done"; brief: Brief }
   | { status: "error"; reason: "not_connected" | "rate_limited" | "failed" };
 
-/** Ask the server to read one lead. Only that lead's trimmed transcript is sent. */
-export async function fetchBrief(lead: Lead, verdict: Verdict): Promise<BriefState> {
-  const req = buildBriefRequest(lead, verdict);
+/** In-depth read of one lead (Claude Opus). Only that lead's trimmed transcript is sent. */
+export async function fetchBrief(leadId: string, req: BriefRequest): Promise<BriefState> {
   if (!req.lines.length) return { status: "error", reason: "failed" };
   try {
     const res = await fetch("/api/read-lead", {
@@ -80,7 +77,7 @@ export async function fetchBrief(lead: Lead, verdict: Verdict): Promise<BriefSta
     if (res.status === 429) return { status: "error", reason: "rate_limited" };
     if (!res.ok) return { status: "error", reason: "failed" };
     const data = (await res.json()) as { brief: Brief };
-    saveBrief(lead.id, data.brief);
+    saveBrief(leadId, data.brief);
     return { status: "done", brief: data.brief };
   } catch {
     return { status: "error", reason: "failed" };

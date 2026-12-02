@@ -18,11 +18,14 @@ An event business had 17 of 72 spots sold. The owner thought he needed more reac
 Claimed result: $10K on day 3, about $180K after the team left.
 
 ## What we take
+- **AI reads every conversation** (their step 2). Built 2 Dec 2026: Claude reads every quiet chat in which the other person wrote anything; no rules decide who is a lead. (Until then the app used rules first and AI only on the top 20; the founder rightly pointed out that rules miss leads.)
 - Same export route as our plan (Meta export), which confirms it works.
 - Grade each lead on interest and likelihood, with a short summary and the reason.
 - A small daily Top 5 on the phone, not just a dashboard.
-- Spot leads who already said yes and only need a nudge.
-- Outcome tracking so the agent sees the money that came back.
+- Spot leads who already said yes and only need a nudge (the AI's "today" priority covers "close to acting": ready to pay or sign).
+- The money that is waiting: built as "Money left on the table" (budgets leads stated, added up).
+- Outcome tracking so the agent sees the money that came back (Contacted / Replied / Viewing / Closed marks exist; a money-back total is not built yet).
+- Not built yet: the daily Top 5 sent to the phone, and a "who buys from you" profile (they read 19 sales calls; we could read the agent's closed deals).
 
 ## What we do not take
 - **Offer-led reactivation.** Their team built a full AI system around one business, so it knew his offers. Our app only knows the uploaded conversations, so the offer stays with the agent. The app gives the agent questions to think about, from the lead's own words (founder decision, 19 Oct 2026).

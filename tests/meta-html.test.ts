@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findDeadLeads } from "../src/lib/dormancy";
+import { scanItemFor } from "../src/lib/ai/scan";
 import { Importer } from "../src/lib/import";
 import { offsetFromHeader, parseMetaDate, parseMetaHtml } from "../src/lib/parsers/meta-html";
 import { NOW, zip } from "./helpers";
@@ -88,9 +88,8 @@ describe("Facebook HTML export", () => {
     expect(res.self.facebook).toEqual(["Layla Haddad"]);
     expect(res.warnings).toEqual([]);
     expect(res.conversations.map((c) => c.folder).sort()).toEqual(["e2ee_cutover_archived", "inbox", "message_requests"]);
-    const verdicts = findDeadLeads(res.leads, { now: NOW });
-    const name = (id: string) => res.leads.find((l) => l.id === id)!.name;
-    expect(verdicts.filter((v) => v.status === "dead").map((v) => name(v.leadId)).sort()).toEqual(["Grace Mensah", "Obi Okafor"]);
-    expect(verdicts.find((v) => name(v.leadId) === "Ada Eze")!.excludeReason).toBe("lead_never_wrote");
+    const items = res.leads.map((l) => [l.name, scanItemFor(l, NOW, 30)] as const);
+    expect(items.filter(([, i]) => "request" in i).map(([n]) => n).sort()).toEqual(["Grace Mensah", "Obi Okafor"]);
+    expect(items.find(([n]) => n === "Ada Eze")![1]).toEqual({ skip: "nothing_from_them" });
   });
 });

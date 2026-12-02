@@ -6,6 +6,7 @@ const GOOGLE_ERRORS: Record<string, string> = {
   google_not_connected: "Google sign-in is not switched on yet. Please use your email for now.",
   google_failed: "Google sign-in did not finish. Please try again.",
   google_email_unverified: "Your Google email is not verified. Please use your email instead.",
+  not_invited: "This app is invite-only for now. Ask RaynesWebSphere to add your email.",
 };
 
 export default function SignIn({ googleError, notice }: { googleError?: string | null; notice?: string }) {
@@ -34,6 +35,8 @@ export default function SignIn({ googleError, notice }: { googleError?: string |
     setError(
       err === "bad_email"
         ? "Please check your email address."
+        : err === "not_invited"
+          ? "This app is invite-only for now. Ask RaynesWebSphere to add your email."
         : err === "too_many"
           ? "Too many codes asked for. Please wait a little and try again."
           : err === "email_not_connected"
@@ -54,7 +57,9 @@ export default function SignIn({ googleError, notice }: { googleError?: string |
     setBusy(false);
     const err = ((await res?.json().catch(() => ({}))) as { error?: string })?.error;
     setError(
-      err === "expired"
+      err === "not_invited"
+        ? "This app is invite-only for now. Ask RaynesWebSphere to add your email."
+        : err === "expired"
         ? "That code has expired. Ask for a new one."
         : err === "locked"
           ? "Too many wrong tries. Ask for a new code."
@@ -146,7 +151,7 @@ export default function SignIn({ googleError, notice }: { googleError?: string |
         )}
 
         <p className="text-caption text-rws-text-secondary/60">
-          Your chats are read on your device and never uploaded. Read our{" "}
+          Your files are opened on your device and never uploaded; we never save your chats. Read our{" "}
           <a href="/privacy" className="underline hover:text-rws-gold">
             privacy policy
           </a>

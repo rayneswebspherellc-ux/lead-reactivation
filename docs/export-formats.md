@@ -47,7 +47,7 @@ The founder's own export (HTML, 28 MB, 1,028 files) settled most open questions:
 - **Platform lines appear as messages:** "You're now connected on Messenger", "You can now message and call each other…", "This message was unsent", "Reacted ❤ to your message", "A contact added participants.", "A contact created the group chat."
 - **Some sections have no sender** (system entries). 3,820 messages in 519 chats, median 1 message per chat, 23 chats with 3+ people.
 - **Result:** all 519 chats read in about 1 second in the browser; the owner is detected without asking.
-- **Ranking lessons** (now in `dormancy.ts`):
+- **Ranking lessons** (rules removed 2 Dec 2026; the AI now reads every chat, and these are cases its instructions and tests cover):
   - Single everyday words ("home", "budget", "sell") in friends' chats looked like buying intent, so intent is now judged per message.
   - Service sellers (credit repair and similar) looked like buyers, so they are now left out with the reason "selling something to you".
   - "Happy New month" type chats are now marked small talk.

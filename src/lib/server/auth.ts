@@ -174,6 +174,8 @@ export async function deleteAccount(db: Db, user: User): Promise<void> {
     ["DELETE FROM saved_leads WHERE owner_id = ?", user.id],
     ["DELETE FROM accounts WHERE id = ?", user.id],
     ["DELETE FROM ai_usage WHERE owner_id = ?", user.id],
+    ["DELETE FROM ai_usage WHERE owner_id = ?", `scan:${user.id}`],
+    ["DELETE FROM scans WHERE user_id = ?", user.id],
     ["DELETE FROM sessions WHERE user_id = ?", user.id],
     ["DELETE FROM login_codes WHERE email = ?", user.email],
     ["DELETE FROM users WHERE id = ?", user.id],

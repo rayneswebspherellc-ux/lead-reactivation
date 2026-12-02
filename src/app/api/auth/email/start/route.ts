@@ -1,8 +1,8 @@
 import { normaliseEmail, startEmailLogin } from "@/lib/server/auth";
 import { sendLoginCode } from "@/lib/server/email";
-import { clientIp, context, forbidden, json, notConfigured, readJson, sameOrigin, tooMany } from "@/lib/server/http";
+import { clientIp, context, forbidden, isInvited, json, notConfigured, readJson, sameOrigin, tooMany } from "@/lib/server/http";
 
-/** Emails a 6-digit sign-in code. Always answers the same way, so it never reveals who has an account. */
+/** Emails a 6-digit sign-in code, to invited addresses only. */
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return forbidden();
   const ctx = await context(request);
@@ -16,6 +16,7 @@ export async function POST(request: Request) {
     return json({ error: "bad_request" }, 400);
   }
   if (!email) return json({ error: "bad_email" }, 400);
+  if (!isInvited(ctx.env, email)) return json({ error: "not_invited" }, 403);
   const started = await startEmailLogin(ctx.db, email);
   if ("error" in started) return json({ error: "too_many" }, 429);
   const sent = await sendLoginCode(ctx.env, email, started.code);

@@ -1,6 +1,6 @@
 import { zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { findDeadLeads } from "../src/lib/dormancy";
+import { scanItemFor } from "../src/lib/ai/scan";
 import { Importer } from "../src/lib/import";
 import { DAY, NOW, metaEncode } from "./helpers";
 
@@ -79,7 +79,7 @@ describe("scale", () => {
       }
       await imp.addFile("instagram-agent-2026.zip", stream());
       const res = imp.finish();
-      const verdicts = findDeadLeads(res.leads, { now: NOW });
+      const items = res.leads.map((l) => scanItemFor(l, NOW, 30));
       const seconds = (performance.now() - t0) / 1000;
       gc?.();
       const heapMb = (process.memoryUsage().heapUsed - heapBefore) / 1e6;
@@ -94,8 +94,8 @@ describe("scale", () => {
       const big = res.conversations.find((c) => c.leadName === "Lead 0 Ñoño")!;
       expect(big.messageCount).toBe(200_000);
       expect(big.sources).toHaveLength(20);
-      expect(big.excerpt.length).toBeLessThanOrEqual(66);
-      expect(verdicts.filter((v) => v.status === "dead").length).toBe(THREADS);
+      expect(big.excerpt.length).toBeLessThanOrEqual(116);
+      expect(items.filter((i) => "request" in i).length).toBe(THREADS);
     },
     600_000,
   );

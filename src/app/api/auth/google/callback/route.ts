@@ -1,6 +1,6 @@
 import { decodeIdToken, Google } from "arctic";
 import { createSession, SESSION_DAYS, userForGoogle } from "@/lib/server/auth";
-import { context, cookie, readCookie, SESSION_COOKIE } from "@/lib/server/http";
+import { context, cookie, isInvited, readCookie, SESSION_COOKIE } from "@/lib/server/http";
 
 /** Google returns here. The state must match the cookie (blocks forged sign-ins). */
 export async function GET(request: Request) {
@@ -27,6 +27,7 @@ export async function GET(request: Request) {
     const claims = decodeIdToken(tokens.idToken()) as { sub: string; email?: string; email_verified?: boolean };
     const user = await userForGoogle(ctx.db, claims);
     if (!user) return fail("google_email_unverified");
+    if (!isInvited(ctx.env, user.email)) return fail("not_invited");
     const token = await createSession(ctx.db, user.id);
     const headers = new Headers({ Location: `${origin}/`, "Cache-Control": "no-store" });
     headers.append("Set-Cookie", cookie(request, SESSION_COOKIE, token, SESSION_DAYS * 86_400));
