@@ -14,11 +14,11 @@ export const TIER_TEXT: Record<Tier, { title: string; line: string }> = {
   },
   week: {
     title: "This week",
-    line: "Interested. Worth a message this week.",
+    line: "Interested, or past clients due a check-in.",
   },
   later: {
     title: "When you have time",
-    line: "Some interest, or past clients to keep warm.",
+    line: "Some interest. A light check-in is enough.",
   },
 };
 
