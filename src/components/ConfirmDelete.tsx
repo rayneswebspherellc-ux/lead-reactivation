@@ -36,7 +36,7 @@ export default function ConfirmDelete({
         </div>
         <div className="px-1 sm:px-4 py-6 flex flex-col gap-6">
           <p id="delete-text" className="text-body-lg text-rws-text-secondary/80">
-            This removes every chat, lead, AI read and note this app holds for you
+            This removes every chat, lead, finding and note this app holds for you
             {account ? ", and your account" : ""}. It cannot be undone. The export files on your own computer or phone
             are not touched.
           </p>

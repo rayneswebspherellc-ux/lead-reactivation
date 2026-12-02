@@ -118,14 +118,14 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
 
   const headline =
     total === 0
-      ? "No conversations have gone quiet. Nice work."
+      ? "Every conversation is still active. Nice work."
       : read === 0
-        ? `${plural(total, "conversation", "conversations")} went quiet. Let AI read every one of them.`
+        ? `${plural(total, "past conversation", "past conversations")}. See who is ready to hear from you.`
         : read < total
-          ? `AI has read ${read.toLocaleString()} of ${plural(total, "quiet conversation", "quiet conversations")} and found ${plural(leadCount, "real lead", "real leads")} so far.`
+          ? `${plural(leadCount, "client", "clients")} worth contacting found so far.`
           : leadCount === 0
-            ? `AI read all ${plural(total, "quiet conversation", "quiet conversations")}. None look like a real estate lead.`
-            : `AI read all ${plural(total, "quiet conversation", "quiet conversations")} and found ${plural(leadCount, "real lead", "real leads")}.${
+            ? "No clients worth contacting in these conversations."
+            : `${plural(leadCount, "client", "clients")} worth contacting.${
                 view.groups.today.length ? ` Start with ${plural(view.groups.today.length, "person", "people", true)} today.` : " Start with this week's list."
               }`;
 
@@ -159,8 +159,7 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
               <p className="text-label text-rws-gold mb-2">Money left on the table</p>
               <p className="text-stat text-rws-text">{money.list.slice(0, 3).map(formatAmount).join(" · ")}</p>
               <p className="text-body text-rws-text-secondary/80 mt-2">
-                {plural(money.people, "lead", "leads")} told you a budget in their own words. That is what they said they would
-                spend, added up.
+                The budgets {plural(money.people, "client", "clients")} gave you, added up.
               </p>
             </div>
           )}
@@ -170,46 +169,37 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
               {read < total && !running && (
                 <>
                   <button type="button" className="btn-gold self-start" onClick={() => startScan(true)}>
-                    {read === 0
-                      ? `Let AI read all ${total.toLocaleString()} conversations`
-                      : `Read the other ${(total - read).toLocaleString()} conversations`}
+                    {read === 0 ? "Show Me Who To Contact" : "Show Me The Rest"}
                   </button>
                   <p className="text-body text-rws-text-secondary/80">
-                    Claude, Anthropic&apos;s AI, reads each conversation (up to its latest 120 messages) and tells you who is a
-                    real lead, how soon to contact them and why. The chats pass through our server to the AI and are not
-                    stored by us; we have them deleted at Anthropic once your results are in.
+                    Who to contact today, what each person wanted, and the message to send them.
                   </p>
                 </>
               )}
               {running && (
                 <div className="flex flex-col gap-3" role="status" aria-live="polite">
                   <p className="text-body-lg text-rws-text">
-                    AI is reading your conversations: {read.toLocaleString()} of {total.toLocaleString()} done.
+                    Finding your clients: {read.toLocaleString()} of {total.toLocaleString()} conversations.
                   </p>
                   <span className="meter" aria-hidden="true">
                     <span style={{ width: `${Math.max(2, Math.round((read / total) * 100))}%` }} />
                   </span>
-                  <p className="text-body text-rws-text-secondary/70">
-                    This usually takes 5 to 60 minutes. Leads appear below as soon as they are read. You can close this page:
-                    the reading carries on, and the results are picked up the next time you add the same files.
-                  </p>
                 </div>
               )}
               {progress?.error && (
                 <p className="text-body text-rws-gold" role="status">
                   {progress.error === "not_connected"
-                    ? "The AI is not connected yet (no Anthropic key on the server)."
+                    ? "This is not available yet. Please try again later."
                     : progress.error === "rate_limited"
-                      ? "Today's reading limit is reached. Please try again tomorrow."
+                      ? "Today's limit is reached. Please try again tomorrow."
                       : progress.error === "signed_out"
-                        ? "You were signed out. Please sign in again; the reading carries on meanwhile."
-                        : "The connection to the AI dropped. Press the button again to carry on; nothing is sent twice."}
+                        ? "Please sign in again to continue."
+                        : "Something interrupted the search. Press the button to continue."}
                 </p>
               )}
               {failedIds.size > 0 && !running && (
                 <p className="text-body text-rws-gold">
-                  The AI could not read {plural(failedIds.size, "conversation", "conversations")}. They are listed below under
-                  &ldquo;Not read&rdquo;, so you can open them yourself.
+                  {plural(failedIds.size, "conversation needs", "conversations need")} your own look. See &ldquo;Set aside&rdquo; below.
                 </p>
               )}
             </div>
@@ -231,8 +221,7 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
         )}
 
         <p className="px-2 sm:px-6 lg:px-10 pt-5 text-caption text-rws-text-secondary/60">
-          Quiet means no message for {quietDays}+ days · {total.toLocaleString()} quiet conversations for the AI ·{" "}
-          {outcome.stats.messages.toLocaleString()} messages opened on this device
+          {total.toLocaleString()} past conversations · {outcome.stats.messages.toLocaleString()} messages
         </p>
 
         {warnings.length > 0 && (
@@ -332,7 +321,7 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
       <section className="border border-rws-box-border rounded-3xl p-4 sm:p-5 lg:p-6 flex flex-col gap-3">
         <details className="rounded-2xl bg-rws-box-fill px-5 py-4">
           <summary className="heading-h4 text-rws-text cursor-pointer">
-            Not leads, says the AI ({view.notLeads.length}){" "}
+            Not clients ({view.notLeads.length}){" "}
             <span className="text-body text-rws-text-secondary/60">· and why</span>
           </summary>
           <SmallList
@@ -346,12 +335,12 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
         </details>
         <details className="rounded-2xl border border-rws-box-border px-5 py-4">
           <summary className="heading-h4 text-rws-text cursor-pointer">
-            Not read ({notRead.length + failedIds.size}){" "}
+            Set aside ({notRead.length + failedIds.size}){" "}
             <span className="text-body text-rws-text-secondary/60">· and why</span>
           </summary>
           <SmallList
             rows={[
-              ...[...failedIds].map((id) => ({ id, note: "The AI could not read this one. Please open it yourself." })),
+              ...[...failedIds].map((id) => ({ id, note: "Needs your own look" })),
               ...notRead.map((s) => ({ id: s.leadId, note: SKIP_NAMES[s.reason] })),
             ]}
             leads={leadsById}
@@ -441,7 +430,7 @@ function LeadCard({
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="heading-h4 text-rws-text truncate max-w-full">{lead.name}</span>
             {outcomeLabel && <span className="chip chip--gold text-caption">{outcomeLabel}</span>}
-            {deepRead && <span className="chip text-caption">Read in depth</span>}
+            {deepRead && <span className="chip text-caption">Full picture</span>}
           </span>
           <span className="text-caption text-rws-text-secondary/60">
             {lead.channels.map((c) => CHANNEL_NAMES[c]).join(" · ")} · quiet for {daysLabel(item.request.daysSilent)}

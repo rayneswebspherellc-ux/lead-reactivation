@@ -8,8 +8,6 @@ export interface ServerEnv {
   ANTHROPIC_MODEL?: string;
   /** Model that reads every chat (default claude-haiku-5-5). */
   SCAN_MODEL?: string;
-  /** Invite list: comma-separated emails allowed to sign in. Not set = anyone can sign in. */
-  ALLOWED_EMAILS?: string;
   OPENAI_API_KEY?: string;
   OPENAI_MODEL?: string;
   DATA_ENCRYPTION_SECRET?: string;

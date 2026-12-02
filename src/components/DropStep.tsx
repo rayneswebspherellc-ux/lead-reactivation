@@ -45,7 +45,6 @@ const GUIDES: { name: string; steps: string[] }[] = [
 
 const PRIVACY = [
   "Your files are opened on this device. The files are never uploaded, and we never save your chats.",
-  "When you press the button, AI (Claude) reads every quiet conversation to find your leads. They are deleted at the AI provider once your results are in.",
   "We never contact your leads, sell them, or share them. They stay yours.",
   "One tap on “Delete everything” removes all of it, any time.",
 ];
@@ -84,8 +83,8 @@ export default function DropStep({
         </div>
         <div className="px-2 py-2 sm:px-10 sm:py-4 lg:px-14">
           <p className="text-body-lg text-rws-text-secondary/80 mb-6">
-            Drop the chat exports from Instagram, Facebook, WhatsApp, LinkedIn, TikTok or Telegram. Your files are opened on
-            this device; then AI reads every quiet conversation, when you say so.
+            Drop the chat exports from Instagram, Facebook, WhatsApp, LinkedIn, TikTok or Telegram. Find the clients
+            still waiting to hear from you.
           </p>
 
           <div

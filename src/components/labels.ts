@@ -13,10 +13,10 @@ export const CHANNEL_NAMES: Record<Channel, string> = {
 
 /** Why a conversation was not sent to the AI. Facts only, never a judgement. */
 export const SKIP_NAMES: Record<SkipReason, string> = {
-  still_talking: "Still talking: a message in the last few weeks",
-  nothing_from_them: "They never sent anything, so there is nothing to read",
+  still_talking: "Still talking",
+  nothing_from_them: "They never replied",
   needs_self: "We could not tell which name is yours",
-  big_group: "A big group chat, not a client conversation",
+  big_group: "Group chat",
 };
 
 /** What the AI found when it says someone is not a lead. */

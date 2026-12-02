@@ -86,7 +86,7 @@ const SECTIONS: { title: string; body: (string | string[])[] }[] = [
         "Strict browser security rules: only our own code runs on the page, and the page can only talk to our own server.",
         "Each agent's data is locked to their account, and saved data is encrypted with a key unique to that account. One agent can never see another's.",
         "Sign-in codes and sessions are stored only in scrambled form, and there are limits on attempts.",
-        "The app is invite-only, and only signed-in agents can use the AI, with fair-use limits that stop misuse.",
+        "Only signed-in agents can use the AI, with fair-use limits that stop misuse.",
       ],
       "No online service can promise it will never be attacked. We built this app so that as little as possible is kept, and what is kept is protected.",
     ],

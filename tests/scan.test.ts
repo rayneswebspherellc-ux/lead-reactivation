@@ -3,7 +3,6 @@ import { POST as forgetRoute } from "../src/app/api/scan/forget/route";
 import { POST as resultsRoute } from "../src/app/api/scan/results/route";
 import { POST as startRoute } from "../src/app/api/scan/start/route";
 import { POST as statusRoute } from "../src/app/api/scan/status/route";
-import { POST as emailStart } from "../src/app/api/auth/email/start/route";
 import { sanitiseScan, scanItemFor, type ScanResult } from "../src/lib/ai/scan";
 import { Importer } from "../src/lib/import";
 import { createSession, userForGoogle } from "../src/lib/server/auth";
@@ -179,16 +178,10 @@ describe("/api/scan routes", () => {
     expect((await call(resultsRoute, { batchId: "msgbatch_1" })).status).toBe(401);
   });
 
-  it("refuses bad keys, other websites and agents who are not on the invite list", async () => {
-    await signedIn({ ALLOWED_EMAILS: "boss@example.com, someone@example.com" });
-    vi.stubGlobal("fetch", vi.fn());
-    expect((await call(startRoute, { items: [item] })).status).toBe(401);
+  it("refuses bad keys and other websites", async () => {
     await signedIn();
+    vi.stubGlobal("fetch", vi.fn());
     expect((await call(startRoute, { items: [{ ...item, key: "../x" }] })).status).toBe(400);
     expect((await call(startRoute, { items: [item] }, { origin: "https://evil.example" })).status).toBe(403);
-    setTestEnv({ DB: testDb().db, RESEND_API_KEY: "k", ALLOWED_EMAILS: "boss@example.com" });
-    const r = await call(emailStart, { email: "stranger@example.com" });
-    expect(r.status).toBe(403);
-    expect(await r.json()).toEqual({ error: "not_invited" });
   });
 });

@@ -202,7 +202,7 @@ export default function ReactivationApp() {
         <section className="border border-rws-box-border rounded-3xl p-6 sm:p-10 lg:p-14" aria-live="polite">
           <h1 className="heading-section text-rws-text mb-3">Reading your conversations</h1>
           <p className="text-body text-rws-text-secondary/80 mb-8">
-            Your files are opened on this device. Nothing is sent anywhere yet.
+            Almost there.
           </p>
           <div
             className="progress-track mb-3"

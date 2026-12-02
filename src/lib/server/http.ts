@@ -62,17 +62,7 @@ export async function context(request: Request): Promise<Ctx | null> {
   const env = await getEnv();
   if (!env.DB) return null;
   const user = await userForSession(env.DB, readCookie(request, SESSION_COOKIE));
-  // Taking someone off the invite list ends their access at once.
-  return { env, db: env.DB, user: user && isInvited(env, user.email) ? user : null };
-}
-
-/** Invite-only: when ALLOWED_EMAILS is set, only those addresses may use the app. */
-export function isInvited(env: ServerEnv, email: string): boolean {
-  const list = (env.ALLOWED_EMAILS ?? "")
-    .split(/[,\s;]+/)
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-  return list.length === 0 || list.includes(email.trim().toLowerCase());
+  return { env, db: env.DB, user };
 }
 
 export const notConfigured = () => json({ error: "not_configured" }, 503);

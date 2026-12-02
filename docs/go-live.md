@@ -22,8 +22,6 @@ You paste each value there yourself. Never in a chat. After adding them, redeplo
 | `ANTHROPIC_API_KEY` | platform.claude.com → API keys. Make a key just for this app. Billing → set a **monthly spend limit**. | AI reading every chat (Claude) |
 | `DATA_ENCRYPTION_SECRET` | Run `openssl rand -base64 48` and paste the result. Keep a private copy; never change it. | Saved leads (later) |
 
-**Invite list (type Text): `ALLOWED_EMAILS`** = the emails allowed in, separated by commas (yours plus the 5 partners). Only these can sign in; removing an email ends that person's access at once. If it is not set, anyone can sign in.
-
 Optional plain variables (type **Text**):
 - `SCAN_MODEL`: the AI that reads **every** quiet chat. Not set = **Claude Haiku 5.5** (`claude-haiku-5-5`) through Anthropic's Batch API at half price: about **$0.15 to $0.20 per 1,000 quiet chats**. `claude-sonnet-5-5` reads more carefully for about **$3 per 1,000**; `claude-opus-5-5` about **$6 to $7 per 1,000**.
 - `ANTHROPIC_MODEL`: the "Read in more depth" button on one lead. Not set = **Claude Opus 5.5**, about 4 US cents per lead.
@@ -55,7 +53,7 @@ The app has one public address: `https://rwsleadrevive.com` (`APP_URL` in `wrang
 Pushing to `main` redeploys if Cloudflare is connected to the GitHub repo (Settings → Build). Otherwise, from the folder: `npm run deploy`.
 
 ## 5. Abuse protection
-Built into the app (nothing to set): invite-only sign-in (`ALLOWED_EMAILS`); up to 60,000 conversations a day per agent for the full reading; in-depth reads up to 300 an hour and 2,000 a day per agent, and 600 a day for the whole app; sign-in codes are limited to 5 per email per hour and 300 per hour for the whole app; each code allows 5 tries, counted safely even when guesses arrive at once.
+Built into the app (nothing to set): up to 60,000 conversations a day per agent for the full reading; in-depth reads up to 300 an hour and 2,000 a day per agent, and 600 a day for the whole app; sign-in codes are limited to 5 per email per hour and 300 per hour for the whole app; each code allows 5 tries, counted safely even when guesses arrive at once.
 
 Optional Cloudflare rule (Security → WAF → Rate limiting), gentle enough for a whole office on one connection:
 - URI path equals `/api/read-lead`: **30 requests per 10 seconds per IP**, block for 10 seconds.

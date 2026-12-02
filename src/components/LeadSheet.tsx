@@ -103,26 +103,24 @@ export default function LeadSheet({
           {/* AI read */}
           <section aria-labelledby="ai-read" className="flex flex-col gap-5">
             <h3 id="ai-read" className="text-label text-rws-gold">
-              AI read
+              What they want
             </h3>
             {brief.status === "idle" && (
               <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                 <button type="button" className="btn-gold self-start" onClick={onRead} disabled={!canRead}>
-                  Read this lead
+                  See What They Want
                 </button>
-                <p className="text-body text-rws-text-secondary/60">
-                  Sends only this conversation to the AI. Nothing is stored on our server.
-                </p>
+
               </div>
             )}
-            {brief.status === "loading" && <p className="text-body text-rws-text-secondary/70">Reading…</p>}
+            {brief.status === "loading" && <p className="text-body text-rws-text-secondary/70">One moment…</p>}
             {brief.status === "error" && (
               <p className="text-body text-rws-gold">
                 {brief.reason === "not_connected"
-                  ? "The AI read is not connected yet (no API key on the server)."
+                  ? "This is not available yet. Please try again later."
                   : brief.reason === "rate_limited"
-                    ? "Too many AI reads in a short time. Please try again in a few minutes."
-                    : "The AI read failed. Please try again."}
+                    ? "Please try again in a few minutes."
+                    : "That did not work. Please try again."}
               </p>
             )}
             {done && (
@@ -201,11 +199,8 @@ export default function LeadSheet({
                 {!deep && canRead && (
                   <div className="flex flex-col sm:flex-row sm:items-center gap-4 border-t border-rws-box-border pt-5">
                     <button type="button" className="btn-outline self-start" onClick={onRead}>
-                      Read in more depth
+                      Get The Full Picture
                     </button>
-                    <p className="text-body text-rws-text-secondary/60">
-                      Our most careful AI reads this conversation again, slower and deeper.
-                    </p>
                   </div>
                 )}
               </>

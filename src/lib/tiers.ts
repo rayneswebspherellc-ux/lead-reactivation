@@ -10,15 +10,15 @@ export type Tier = "today" | "week" | "later";
 export const TIER_TEXT: Record<Tier, { title: string; line: string }> = {
   today: {
     title: "Contact today",
-    line: "Real interest, and they were left waiting or were close to acting. Start here.",
+    line: "Ready to move, or still waiting on your reply.",
   },
   week: {
     title: "This week",
-    line: "Real interest, worth a friendly message soon.",
+    line: "Interested. Worth a message this week.",
   },
   later: {
     title: "When you have time",
-    line: "Some interest, or a past client to keep warm.",
+    line: "Some interest, or past clients to keep warm.",
   },
 };
 

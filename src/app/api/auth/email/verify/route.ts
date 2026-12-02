@@ -1,5 +1,5 @@
 import { createSession, normaliseEmail, SESSION_DAYS, verifyEmailLogin } from "@/lib/server/auth";
-import { clientIp, context, cookie, forbidden, isInvited, json, notConfigured, readJson, sameOrigin, SESSION_COOKIE, tooMany } from "@/lib/server/http";
+import { clientIp, context, cookie, forbidden, json, notConfigured, readJson, sameOrigin, SESSION_COOKIE, tooMany } from "@/lib/server/http";
 
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return forbidden();
@@ -15,7 +15,6 @@ export async function POST(request: Request) {
   const email = normaliseEmail(body?.email);
   const code = typeof body?.code === "string" ? body.code.replace(/\s/g, "") : "";
   if (!email) return json({ error: "invalid" }, 400);
-  if (!isInvited(ctx.env, email)) return json({ error: "not_invited" }, 403);
   const result = await verifyEmailLogin(ctx.db, email, code);
   if ("error" in result) return json({ error: result.error }, 400);
   const token = await createSession(ctx.db, result.user.id);
