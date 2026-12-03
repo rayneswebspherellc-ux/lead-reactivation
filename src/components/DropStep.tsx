@@ -153,7 +153,7 @@ export default function DropStep({
 
           <div className="mt-8 flex flex-col sm:flex-row sm:items-end gap-6 sm:justify-between">
             <fieldset className="flex flex-col gap-3" aria-describedby={daysId}>
-              <legend className="text-label text-rws-text-secondary/70 mb-3">Read all your chats, from your very first one up to</legend>
+              <legend className="text-label text-rws-text-secondary/70 mb-3">Start reading your chats from</legend>
               <div className="flex flex-wrap gap-2">
                 {QUIET_CHOICES.map(([days, label]) => (
                   <button
@@ -168,7 +168,8 @@ export default function DropStep({
                 ))}
               </div>
               <p id={daysId} className="text-caption text-rws-text-secondary/60">
-                Anyone still waiting for your reply is always included, even if they wrote yesterday.
+                Then back through every chat, all the way to your very first one. Anyone still waiting for your reply is
+                always included.
               </p>
             </fieldset>
             <button
