@@ -175,10 +175,10 @@ export default function ReactivationApp() {
           {/* The RaynesWebSphere logo, the same file the website's menu bar uses. */}
           {/* eslint-disable-next-line @next/next/no-img-element -- small static logo, no image service on this host */}
           <img src="/rws-logo.png" alt="RaynesWebSphere" width={130} height={114} className="h-14 w-auto object-contain" />
-          <span className="text-label text-rws-gold hidden sm:inline">Lead Reactivation</span>
+          <span className="text-label text-rws-gold">Lead Reactivation</span>
         </div>
-        {/* Phones: two even buttons, then "Delete everything" full width. Wider screens: one row. */}
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end">
+        {/* Phones: the buttons share the row evenly and wrap when needed. Wider screens: one row on the right. */}
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end [&>button]:flex-auto [&>button]:whitespace-nowrap sm:[&>button]:flex-none">
           {auth.state === "signed_in" && (
             <span className="text-caption text-rws-text-secondary/60 hidden lg:inline mr-2">{auth.email}</span>
           )}
@@ -193,7 +193,7 @@ export default function ReactivationApp() {
             </button>
           )}
           {!signedOut && (
-            <button type="button" className="btn-outline col-span-2" onClick={() => setConfirming(true)}>
+            <button type="button" className="btn-outline" onClick={() => setConfirming(true)}>
               Delete everything
             </button>
           )}

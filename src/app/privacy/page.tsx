@@ -106,7 +106,7 @@ export default function PrivacyPage() {
         <Link href="/" className="flex items-center gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
           <img src="/rws-logo.png" alt="RaynesWebSphere" width={130} height={114} className="h-14 w-auto object-contain" />
-          <span className="text-label text-rws-gold hidden sm:inline">Lead Reactivation</span>
+          <span className="text-label text-rws-gold">Lead Reactivation</span>
         </Link>
         <Link href="/" className="btn-outline">
           Back to the app
