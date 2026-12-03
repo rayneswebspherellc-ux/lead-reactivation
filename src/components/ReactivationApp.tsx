@@ -150,16 +150,17 @@ export default function ReactivationApp() {
 
   return (
     <main className="min-h-dvh w-full max-w-[1920px] mx-auto px-4 sm:px-10 lg:px-[50px] py-6 sm:py-10">
-      <header className="flex items-center justify-between gap-4 mb-8">
+      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
         <div className="flex items-center gap-4">
           {/* The RaynesWebSphere logo, the same file the website's menu bar uses. */}
           {/* eslint-disable-next-line @next/next/no-img-element -- small static logo, no image service on this host */}
           <img src="/rws-logo.png" alt="RaynesWebSphere" width={130} height={114} className="h-14 w-auto object-contain" />
           <span className="text-label text-rws-gold hidden sm:inline">Lead Reactivation</span>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        {/* Phones: two even buttons, then "Delete everything" full width. Wider screens: one row. */}
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end">
           {auth.state === "signed_in" && (
-            <span className="text-caption text-rws-text-secondary/60 hidden sm:inline mr-2">{auth.email}</span>
+            <span className="text-caption text-rws-text-secondary/60 hidden lg:inline mr-2">{auth.email}</span>
           )}
           {!signedOut && (stage.name === "results" || stage.name === "who") ? (
             <button type="button" className="btn-outline" onClick={restart}>
@@ -172,7 +173,7 @@ export default function ReactivationApp() {
             </button>
           )}
           {!signedOut && (
-            <button type="button" className="btn-outline" onClick={() => setConfirming(true)}>
+            <button type="button" className="btn-outline col-span-2" onClick={() => setConfirming(true)}>
               Delete everything
             </button>
           )}

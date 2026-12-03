@@ -15,6 +15,63 @@ const PAGE = 12;
 const TIERS: Tier[] = ["today", "week", "later"];
 const DAY = 86_400_000;
 
+type PanelId = Tier | "not" | "aside";
+
+/** One list as a row: the row opens and closes it; the list shows right under the row. */
+function Panel({
+  id,
+  open,
+  onToggle,
+  className,
+  title,
+  line,
+  count,
+  children,
+}: {
+  id: PanelId;
+  open: boolean;
+  onToggle: (id: PanelId) => void;
+  className: string;
+  title: string;
+  line: string;
+  count: number;
+  children: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Bring the opened list's row to the top of the screen, so the list is right there.
+    if (open) ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [open]);
+  return (
+    <div ref={ref} className={`panel rounded-2xl scroll-mt-4 ${open ? "panel--open" : ""}`}>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={`panel-${id}`}
+        onClick={() => onToggle(id)}
+        className={`${className} w-full text-left rounded-2xl px-5 py-5 flex items-center gap-4`}
+      >
+        <span className="flex-1 min-w-0 flex flex-col gap-2">
+          <span className="text-label">{title}</span>
+          <span className="text-body text-rws-text-secondary/80">{line}</span>
+        </span>
+        <span className="text-stat">{count}</span>
+        <span className="panel-sign" aria-hidden="true" />
+      </button>
+      {open && (
+        <div id={`panel-${id}`} className="pt-4 pb-2">
+          {children}
+          <div className="mt-5 flex justify-center">
+            <button type="button" className="btn-outline" onClick={() => onToggle(id)}>
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface Skipped {
   leadId: string;
   reason: SkipReason;
@@ -46,6 +103,8 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
   const [channel, setChannel] = useState<Channel | "all">("all");
   const [shown, setShown] = useState<Record<Tier, number>>({ today: PAGE, week: PAGE, later: PAGE });
   const [openId, setOpenId] = useState<string | null>(null);
+  const [panel, setPanel] = useState<PanelId | null>(null);
+  const toggle = (id: PanelId) => setPanel((p) => (p === id ? null : id));
   const abort = useRef<AbortController | null>(null);
 
   const startScan = (send: boolean) => {
@@ -115,6 +174,12 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
   const failedIds = new Set(progress?.failedLeadIds ?? []);
   const notRead = plan.skipped.filter((s) => inChannel(s.leadId));
   const channels = useMemo(() => [...new Set(outcome.leads.flatMap((l) => l.channels))].sort(), [outcome.leads]);
+  // What came from each platform: conversations read and clients found.
+  const perPlatform = channels.map((c) => ({
+    channel: c,
+    conversations: plan.items.filter((it) => leadsById.get(it.leadId)!.channels.includes(c)).length,
+    clients: TIERS.reduce((n, t) => n + view.groups[t].filter((it) => leadsById.get(it.leadId)!.channels.includes(c)).length, 0),
+  }));
 
   const headline =
     total === 0
@@ -208,23 +273,14 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
           )}
         </div>
 
-        {read > 0 && (
-          <div className="px-1 sm:px-6 lg:px-10 pt-5 grid gap-4 md:grid-cols-3">
-            {TIERS.map((t) => (
-              <a key={t} href={`#tier-${t}`} className={`tier-tile tier-tile--${t} rounded-2xl px-5 py-5 flex flex-col gap-2`}>
-                <span className="flex items-baseline justify-between gap-3">
-                  <span className="text-label">{TIER_TEXT[t].title}</span>
-                  <span className="text-stat">{view.groups[t].length}</span>
-                </span>
-                <span className="text-body text-rws-text-secondary/80">{TIER_TEXT[t].line}</span>
-              </a>
-            ))}
-          </div>
-        )}
-
-        <p className="px-2 sm:px-6 lg:px-10 pt-5 text-caption text-rws-text-secondary/60">
-          {total.toLocaleString()} past conversations · {outcome.stats.messages.toLocaleString()} messages
-        </p>
+        <ul className="px-2 sm:px-6 lg:px-10 pt-5 flex flex-wrap gap-x-6 gap-y-1">
+          {perPlatform.map((p) => (
+            <li key={p.channel} className="text-caption text-rws-text-secondary/70">
+              <span className="text-rws-gold">{CHANNEL_NAMES[p.channel]}</span> · {p.conversations.toLocaleString()} conversations
+              {read > 0 ? ` · ${plural(p.clients, "client", "clients")}` : ""}
+            </li>
+          ))}
+        </ul>
 
         {warnings.length > 0 && (
           <ul className="px-2 sm:px-6 lg:px-10 mt-4 flex flex-col gap-2">
@@ -237,6 +293,116 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
           </ul>
         )}
       </section>
+
+      {/* Your lists: tap a row to open it, tap again to close. One open at a time. */}
+      {read > 0 && (
+        <section aria-label="Your lists" className="flex flex-col gap-3">
+          {channels.length > 1 && (
+            <div className="flex items-center gap-3 mb-1">
+              <label className="text-label text-rws-text-secondary/70" htmlFor="channel-filter">
+                Show
+              </label>
+              <select
+                id="channel-filter"
+                value={channel}
+                onChange={(e) => setChannel(e.target.value as Channel | "all")}
+                className="text-body bg-rws-bg border border-rws-box-border rounded-xl px-4 py-3 text-rws-text"
+              >
+                <option value="all">All apps</option>
+                {channels.map((c) => (
+                  <option key={c} value={c}>
+                    {CHANNEL_NAMES[c]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {TIERS.map((t) => (
+            <Panel
+              key={t}
+              id={t}
+              open={panel === t}
+              onToggle={toggle}
+              className={`tier-tile tier-tile--${t}`}
+              title={TIER_TEXT[t].title}
+              line={TIER_TEXT[t].line}
+              count={view.groups[t].length}
+            >
+              {view.groups[t].length === 0 ? (
+                <p className="text-body text-rws-text-secondary/60">No one here.</p>
+              ) : (
+                <>
+                  <ul className="grid gap-3 lg:grid-cols-2">
+                    {view.groups[t].slice(0, shown[t]).map((it, i) => (
+                      <LeadCard
+                        key={it.leadId}
+                        lead={leadsById.get(it.leadId)!}
+                        item={it}
+                        result={results[it.leadId]!}
+                        deepRead={deep[it.leadId]?.status === "done"}
+                        tier={t}
+                        outcome={outcomes[it.leadId]}
+                        filled={i % 2 === 0}
+                        onOpen={() => setOpenId(it.leadId)}
+                      />
+                    ))}
+                  </ul>
+                  {shown[t] < view.groups[t].length && (
+                    <div className="mt-5 flex justify-center">
+                      <button
+                        type="button"
+                        className="btn-outline"
+                        onClick={() => setShown((s) => ({ ...s, [t]: s[t] + PAGE * 2 }))}
+                      >
+                        Show more ({view.groups[t].length - shown[t]} left)
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </Panel>
+          ))}
+
+          <Panel
+            id="not"
+            open={panel === "not"}
+            onToggle={toggle}
+            className="border border-rws-box-border"
+            title="Not clients"
+            line="Friends, family, sellers, other agents, people who said no."
+            count={view.notLeads.length}
+          >
+            <SmallList
+              rows={view.notLeads.map((it) => {
+                const r = results[it.leadId]!;
+                return { id: it.leadId, note: `${CATEGORY_NAMES[r.category]}${r.priorityReason ? `: ${r.priorityReason}` : ""}` };
+              })}
+              leads={leadsById}
+              onOpen={setOpenId}
+            />
+          </Panel>
+
+          <Panel
+            id="aside"
+            open={panel === "aside"}
+            onToggle={toggle}
+            className="border border-rws-box-border"
+            title="Set aside"
+            line="Still talking, group chats, or people who never replied."
+            count={notRead.length + failedIds.size}
+          >
+            <SmallList
+              rows={[
+                ...[...failedIds].map((id) => ({ id, note: "Needs your own look" })),
+                ...notRead.map((s) => ({ id: s.leadId, note: SKIP_NAMES[s.reason] })),
+              ]}
+              leads={leadsById}
+              onOpen={setOpenId}
+            />
+          </Panel>
+        </section>
+      )}
 
       {/* How to use */}
       <section aria-label="How to use this list" className="grid gap-4 sm:grid-cols-3">
@@ -255,100 +421,6 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
             </span>
           </div>
         ))}
-      </section>
-
-      {/* Controls */}
-      {channels.length > 1 && (
-        <div className="flex items-center gap-3">
-          <label className="text-label text-rws-text-secondary/70" htmlFor="channel-filter">
-            Show
-          </label>
-          <select
-            id="channel-filter"
-            value={channel}
-            onChange={(e) => setChannel(e.target.value as Channel | "all")}
-            className="text-body bg-rws-bg border border-rws-box-border rounded-xl px-4 py-3 text-rws-text"
-          >
-            <option value="all">All apps</option>
-            {channels.map((c) => (
-              <option key={c} value={c}>
-                {CHANNEL_NAMES[c]}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-
-      {/* Tiers */}
-      {TIERS.map((t) =>
-        view.groups[t].length === 0 ? null : (
-          <section key={t} id={`tier-${t}`} className="border border-rws-box-border rounded-3xl p-4 sm:p-5 lg:p-6 scroll-mt-6">
-            <div className="bg-rws-box-fill rounded-2xl px-6 py-4 sm:px-10 sm:py-5 lg:px-14 mb-5 flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="heading-section text-rws-text">
-                {TIER_TEXT[t].title} <span className="text-rws-gold">({view.groups[t].length})</span>
-              </h2>
-              <p className="text-body text-rws-text-secondary/70">{TIER_TEXT[t].line}</p>
-            </div>
-            <ul className="grid gap-3 lg:grid-cols-2">
-              {view.groups[t].slice(0, shown[t]).map((it, i) => (
-                <LeadCard
-                  key={it.leadId}
-                  lead={leadsById.get(it.leadId)!}
-                  item={it}
-                  result={results[it.leadId]!}
-                  deepRead={deep[it.leadId]?.status === "done"}
-                  tier={t}
-                  outcome={outcomes[it.leadId]}
-                  filled={i % 2 === 0}
-                  onOpen={() => setOpenId(it.leadId)}
-                />
-              ))}
-            </ul>
-            {shown[t] < view.groups[t].length && (
-              <div className="mt-6 flex justify-center">
-                <button
-                  type="button"
-                  className="btn-outline"
-                  onClick={() => setShown((s) => ({ ...s, [t]: s[t] + PAGE * 2 }))}
-                >
-                  Show more ({view.groups[t].length - shown[t]} left)
-                </button>
-              </div>
-            )}
-          </section>
-        ),
-      )}
-
-      {/* Everyone else, with the reason */}
-      <section className="border border-rws-box-border rounded-3xl p-4 sm:p-5 lg:p-6 flex flex-col gap-3">
-        <details className="rounded-2xl bg-rws-box-fill px-5 py-4">
-          <summary className="heading-h4 text-rws-text cursor-pointer">
-            Not clients ({view.notLeads.length}){" "}
-            <span className="text-body text-rws-text-secondary/60">· and why</span>
-          </summary>
-          <SmallList
-            rows={view.notLeads.map((it) => {
-              const r = results[it.leadId]!;
-              return { id: it.leadId, note: `${CATEGORY_NAMES[r.category]}${r.priorityReason ? `: ${r.priorityReason}` : ""}` };
-            })}
-            leads={leadsById}
-            onOpen={setOpenId}
-          />
-        </details>
-        <details className="rounded-2xl border border-rws-box-border px-5 py-4">
-          <summary className="heading-h4 text-rws-text cursor-pointer">
-            Set aside ({notRead.length + failedIds.size}){" "}
-            <span className="text-body text-rws-text-secondary/60">· and why</span>
-          </summary>
-          <SmallList
-            rows={[
-              ...[...failedIds].map((id) => ({ id, note: "Needs your own look" })),
-              ...notRead.map((s) => ({ id: s.leadId, note: SKIP_NAMES[s.reason] })),
-            ]}
-            leads={leadsById}
-            onOpen={setOpenId}
-          />
-        </details>
       </section>
 
       {open && (
