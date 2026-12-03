@@ -1,6 +1,7 @@
 "use client";
 
 import type { Brief, BriefRequest } from "../ai/brief";
+import { deleteDeviceDatabase } from "./saved-import";
 
 /**
  * Outcomes (contacted, replied…) are remembered on this device only, keyed by
@@ -105,6 +106,7 @@ export async function pool<T>(items: T[], size: number, run: (item: T) => Promis
  * also call the server's delete endpoint (LeadStore.deleteEverything).
  */
 export function clearAllLocalData(): void {
+  deleteDeviceDatabase();
   try {
     for (const k of Object.keys(localStorage)) if (k.startsWith("lr.")) localStorage.removeItem(k);
   } catch {

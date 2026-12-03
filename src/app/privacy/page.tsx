@@ -29,7 +29,7 @@ const SECTIONS: { title: string; body: (string | string[])[] }[] = [
   {
     title: "Your Chat Files",
     body: [
-      "When you add exports from Instagram, Facebook, WhatsApp, LinkedIn, TikTok or Telegram, they are opened inside your browser on your device. The files themselves are never uploaded. Conversations leave your device only when you ask the AI to read them (see “The AI Read”), and we never store them. When you close the page, start a new import, sign out or press “Delete everything”, they are gone from the app.",
+      "When you add exports from Instagram, Facebook, WhatsApp, LinkedIn, TikTok or Telegram, they are opened inside your browser on your device. The files themselves are never uploaded. Conversations leave your device only when you ask the AI to read them (see “The AI Read”), and we never store them. The app keeps your last import on your own device, so you can leave the page and come back without uploading again; it is removed when you press “New import”, “Sign out” or “Delete everything”.",
       "On your device we keep the small notes you make, such as “Contacted” or “Replied” next to a lead, and the AI's findings, so you do not have to pay for the same reading again on your next visit. These stay in your browser until you press “Delete everything”.",
     ],
   },

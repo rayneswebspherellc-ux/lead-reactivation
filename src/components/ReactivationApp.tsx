@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { clearImport, loadImport, saveImport } from "@/lib/client/saved-import";
 import { clearAllLocalData } from "@/lib/client/store";
 import type { Channel } from "@/lib/types";
 import type { FromWorker, Outcome, ToWorker } from "@/workers/import.worker";
@@ -41,6 +42,23 @@ export default function ReactivationApp() {
 
   useEffect(() => () => worker.current?.terminate(), []);
 
+  // Coming back: show the last import from this device straight away (no upload, no AI cost).
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current || (auth.state !== "signed_in" && auth.state !== "unavailable")) return;
+    restored.current = true;
+    void loadImport().then((saved) => {
+      if (!saved) return;
+      setQuietDays(saved.quietDays);
+      setStage((s) => (s.name === "drop" ? { name: "results", outcome: saved.outcome } : s));
+    });
+  }, [auth.state]);
+
+  // Keep the dashboard on this device, so leaving the page does not lose it.
+  useEffect(() => {
+    if (stage.name === "results") void saveImport(stage.outcome, quietDays);
+  }, [stage, quietDays]);
+
   useEffect(() => {
     let alive = true;
     const params = new URLSearchParams(window.location.search);
@@ -70,6 +88,7 @@ export default function ReactivationApp() {
     worker.current?.terminate();
     worker.current = null;
     clearAllLocalData();
+    await clearImport();
     setStage({ name: "drop" });
     setAuth({ state: "signed_out", notice: "You are signed out." });
   };
@@ -116,6 +135,7 @@ export default function ReactivationApp() {
   const restart = () => {
     worker.current?.terminate();
     worker.current = null;
+    void clearImport();
     setStage({ name: "drop" });
   };
 
