@@ -243,6 +243,20 @@ body {
 }
 
 /* ─── Dashboard: priority tiles, avatars, chips ─── */
+.choice {
+  border: 1px solid var(--rws-box-border);
+  border-radius: 0.75rem;
+  padding: 0.75rem 1rem;
+  color: color-mix(in srgb, var(--rws-text-primary) 80%, transparent);
+  transition: border-color 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94), color 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
+.choice:hover { border-color: color-mix(in srgb, var(--rws-gold) 60%, transparent); }
+.choice--on {
+  border-color: var(--rws-gold);
+  color: var(--rws-gold);
+  background: color-mix(in srgb, var(--rws-gold) 10%, transparent);
+}
+
 .panel-sign {
   position: relative;
   width: 1.25rem;

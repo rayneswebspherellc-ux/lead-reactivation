@@ -49,6 +49,13 @@ const PRIVACY = [
   "One tap on “Delete everything” removes all of it, any time.",
 ];
 
+const QUIET_CHOICES: [number, string][] = [
+  [7, "1 week"],
+  [14, "2 weeks"],
+  [30, "1 month"],
+  [90, "3 months"],
+];
+
 export default function DropStep({
   onStart,
   error,
@@ -145,20 +152,25 @@ export default function DropStep({
           )}
 
           <div className="mt-8 flex flex-col sm:flex-row sm:items-end gap-6 sm:justify-between">
-            <div className="flex flex-col gap-2">
-              <label htmlFor={daysId} className="text-label text-rws-text-secondary/70">
-                Dead after (days of silence)
-              </label>
-              <input
-                id={daysId}
-                type="number"
-                min={7}
-                max={730}
-                value={quietDays}
-                onChange={(e) => setQuietDays(Math.max(7, Math.min(730, Number(e.target.value) || 30)))}
-                className="text-body bg-transparent border border-rws-box-border rounded-xl px-4 py-3 w-32 text-rws-text"
-              />
-            </div>
+            <fieldset className="flex flex-col gap-3" aria-describedby={daysId}>
+              <legend className="text-label text-rws-text-secondary/70 mb-3">Show people you have not spoken to in</legend>
+              <div className="flex flex-wrap gap-2">
+                {QUIET_CHOICES.map(([days, label]) => (
+                  <button
+                    key={days}
+                    type="button"
+                    aria-pressed={quietDays === days}
+                    onClick={() => setQuietDays(days)}
+                    className={`choice text-label ${quietDays === days ? "choice--on" : ""}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p id={daysId} className="text-caption text-rws-text-secondary/60">
+                Anyone still waiting for your reply is always included.
+              </p>
+            </fieldset>
             <button
               type="button"
               className="btn-gold"

@@ -504,6 +504,7 @@ function LeadCard({
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="heading-h4 text-rws-text truncate max-w-full">{lead.name}</span>
             {outcomeLabel && <span className="chip chip--gold text-caption">{outcomeLabel}</span>}
+            {result.indirect && <span className="chip chip--gold text-caption">Indirect lead</span>}
             {deepRead && <span className="chip text-caption">Full picture</span>}
           </span>
           <span className="text-caption text-rws-text-secondary/60">

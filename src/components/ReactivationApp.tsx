@@ -34,7 +34,7 @@ function localeDateOrder(): "dmy" | "mdy" {
 
 export default function ReactivationApp() {
   const [stage, setStage] = useState<Stage>({ name: "drop" });
-  const [quietDays, setQuietDays] = useState(30);
+  const [quietDays, setQuietDays] = useState(7);
   const [confirming, setConfirming] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [auth, setAuth] = useState<Auth>({ state: "checking" });

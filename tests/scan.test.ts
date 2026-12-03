@@ -19,6 +19,7 @@ async function leadsFrom(files: Record<string, string>) {
 
 const answer: ScanResult = {
   isLead: true,
+  indirect: false,
   category: "prospect",
   priority: "today",
   priorityReason: "Asked to view a villa and never got a reply.",
@@ -45,13 +46,17 @@ describe("which conversations the AI reads (facts only, no rules)", () => {
       "WhatsApp Chat with Sara.txt": `${old}, 10:00 - Sara: Hi, villa in Arabian Ranches? Can I view it\n${old}, 10:30 - Layla: Hello\n`,
       "WhatsApp Chat with Mo.txt": `${old}, 10:00 - Mo: Price?\n${old}, 10:30 - Layla: Hello Mo\n`,
       "WhatsApp Chat with Friend.txt": `${old}, 10:00 - Friend: how is your mum\n${old}, 10:30 - Layla: fine\n`,
+      "WhatsApp Chat with Nour.txt": `${old}, 10:00 - Layla: Hi Nour\n${old}, 10:30 - Nour: Can I see the flat tomorrow?\n`,
       "WhatsApp Chat with Silent.txt": `${old}, 10:00 - Layla: New launch!\n${old}, 10:01 - Layla: Hello?\n`,
     });
     const by = (n: string) => scanItemFor(leads.find((l) => l.name === n)!, NOW, 30);
     // No rule hides "Price?" or a friend: the AI decides.
     expect("request" in by("Sara") && "request" in by("Mo") && "request" in by("Friend")).toBe(true);
     expect(by("Silent")).toEqual({ skip: "nothing_from_them" });
-    expect(scanItemFor(leads.find((l) => l.name === "Sara")!, Date.UTC(2026, 5, 10), 30)).toEqual({ skip: "still_talking" });
+    // Nour wrote last and is waiting for a reply: read even though it was only days ago.
+    expect("request" in scanItemFor(leads.find((l) => l.name === "Nour")!, Date.UTC(2026, 5, 3), 30)).toBe(true);
+    // Sara got the last reply from the agent days ago: still an active conversation.
+    expect(scanItemFor(leads.find((l) => l.name === "Sara")!, Date.UTC(2026, 5, 3), 30)).toEqual({ skip: "still_talking" });
   });
 
   it("keeps the AI honest: fake quotes and links are removed, a lead is never hidden", () => {
@@ -71,6 +76,11 @@ describe("which conversations the AI reads (facts only, no rules)", () => {
     expect(sanitiseScan({ ...answer, category: "personal", priority: "later" }, req).priority).toBe("none");
     expect(sanitiseScan({ ...answer, category: "opted_out_or_moved_on", priority: "later" }, req).priority).toBe("none");
     expect(sanitiseScan({ ...answer, isLead: false, category: "unclear", priority: "later" }, req).priority).toBe("none");
+    // An indirect lead the AI called "personal" (a friendly chat with a sign of a move) stays a lead.
+    const ind = sanitiseScan({ ...answer, isLead: false, indirect: true, category: "personal", priority: "week" }, req);
+    expect([ind.isLead, ind.indirect, ind.category, ind.priority]).toEqual([true, true, "prospect", "week"]);
+    // But someone who said they moved on, or a seller, is never turned into a lead.
+    expect(sanitiseScan({ ...answer, indirect: true, category: "opted_out_or_moved_on", priority: "week" }, req).priority).toBe("none");
     // Past clients and real prospects stay.
     expect(sanitiseScan({ ...answer, category: "past_client", priority: "week" }, req).priority).toBe("week");
     expect(sanitiseScan({ ...answer, likelihood: 100 }, req).likelihood).toBe(95);
