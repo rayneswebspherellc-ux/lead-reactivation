@@ -50,10 +50,10 @@ const PRIVACY = [
 ];
 
 const QUIET_CHOICES: [number, string][] = [
-  [7, "1 week"],
-  [14, "2 weeks"],
-  [30, "1 month"],
-  [90, "3 months"],
+  [7, "1 week ago"],
+  [14, "2 weeks ago"],
+  [30, "1 month ago"],
+  [90, "3 months ago"],
 ];
 
 export default function DropStep({
@@ -153,7 +153,7 @@ export default function DropStep({
 
           <div className="mt-8 flex flex-col sm:flex-row sm:items-end gap-6 sm:justify-between">
             <fieldset className="flex flex-col gap-3" aria-describedby={daysId}>
-              <legend className="text-label text-rws-text-secondary/70 mb-3">Show people you have not spoken to in</legend>
+              <legend className="text-label text-rws-text-secondary/70 mb-3">Read all your chats, from your very first one up to</legend>
               <div className="flex flex-wrap gap-2">
                 {QUIET_CHOICES.map(([days, label]) => (
                   <button
@@ -168,7 +168,7 @@ export default function DropStep({
                 ))}
               </div>
               <p id={daysId} className="text-caption text-rws-text-secondary/60">
-                Anyone still waiting for your reply is always included.
+                Anyone still waiting for your reply is always included, even if they wrote yesterday.
               </p>
             </fieldset>
             <button
