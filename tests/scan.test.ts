@@ -67,6 +67,13 @@ describe("which conversations the AI reads (facts only, no rules)", () => {
     expect(r.opener).not.toContain("www.");
     expect(sanitiseScan({ ...answer, priority: "none" }, req).priority).toBe("later");
     expect(sanitiseScan({ ...answer, doNotContact: true }, req).priority).toBe("none");
+    // Emoji-only, friends, people who moved on: never in the client lists, whatever the AI's priority says.
+    expect(sanitiseScan({ ...answer, category: "personal", priority: "later" }, req).priority).toBe("none");
+    expect(sanitiseScan({ ...answer, category: "opted_out_or_moved_on", priority: "later" }, req).priority).toBe("none");
+    expect(sanitiseScan({ ...answer, isLead: false, category: "unclear", priority: "later" }, req).priority).toBe("none");
+    // Past clients and real prospects stay.
+    expect(sanitiseScan({ ...answer, category: "past_client", priority: "week" }, req).priority).toBe("week");
+    expect(sanitiseScan({ ...answer, likelihood: 100 }, req).likelihood).toBe(95);
   });
 });
 

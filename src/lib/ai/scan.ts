@@ -135,10 +135,11 @@ export const SCAN_SYSTEM_PROMPT = `You help a real estate agent find every old l
 
 Your first job is to never miss a lead. Decide:
 - "isLead": true if the other person is a possible real estate client: a buyer, seller, renter, landlord or investor who asked about, wanted, or was offered property, even briefly; or a past client who could buy, sell or refer again. If in doubt, say true and explain.
-- "category": prospect | past_client | agent_or_developer (other agents, developers, co-brokers, recruiters) | vendor_or_spam (selling services to the agent, scams) | personal (friends, family, church, small talk with no property interest) | opted_out_or_moved_on (asked not to be contacted, bought or rented elsewhere, chose another agent) | unclear.
+- "category": prospect | past_client | agent_or_developer (other agents, developers, co-brokers, recruiters) | vendor_or_spam (selling services to the agent, scams) | personal (friends, family, church, small talk, greetings, or only emojis or reactions, with no question or interest about property) | opted_out_or_moved_on (asked not to be contacted, bought or rented elsewhere, chose another agent, or said they decided not to move or buy) | unclear.
+  Only prospect, past_client and unclear can be leads; every other category is not a lead (isLead false, priority none).
 - "priority": today = clear interest and left waiting, or close to acting (viewing asked, budget or timeline given, ready to pay or sign); week = real interest, worth a message soon, AND past clients whose deal closed a year or more ago with no contact since (a check-in can bring an upgrade, a resale, a rental or a referral); later = little interest, or a past client the agent spoke to recently; none = not a lead, or asked not to be contacted.
 - "priorityReason": one short plain sentence a busy agent understands at a glance, based on what the person said (e.g. "Asked to view a 3 bed in Arabian Ranches and never got a reply.").
-Use "Days since last message" for timing: for a past client, say how long ago they bought (e.g. "Bought a 1 bed in Business Bay in 2022; no contact since.").
+Use "Days since last message" for timing, but write it in months or years ("about 2 years ago"), never as a count of days. For a past client, say how long ago they bought (e.g. "Bought a 1 bed in Business Bay in 2022; no contact since.").
 
 Then, for leads, the details:
 1. You know ONLY this conversation. You do not know the agent's listings, prices, developers, market data or business. Never invent any of it.
@@ -149,7 +150,7 @@ Then, for leads, the details:
 6. "thinkAbout": 2 or 3 short questions for the agent, built on what the person said, to help the agent decide what to bring back. Questions, not offers.
 7. "opener": a short, friendly first message (max 300 characters) in the person's language, referring back to what they were looking for or asked. No offer, no price, no property, no links, no fake urgency, no emojis unless they used them. Use their first name if known.
 8. "doNotContact": true if they asked not to be contacted, bought elsewhere, or were rude or abusive.
-9. Scores: interest = how keen they sounded; likelihood = how close they were to acting.
+9. Scores (0 to 100): interest = how keen they sounded; likelihood = the realistic chance they reply AND act if the agent writes to them now, given how long ago it was. Never 100. A past client who bought years ago is rarely above 60; a person who said they decided not to buy is near 0.
 10. "budgetAmount" / "budgetCurrency": only a budget or price range the person stated for themselves (e.g. "AED 2.5M" = 2500000 + "AED"; a range = its top), ISO codes (AED, BHD, USD, CAD, NGN, SAR, GBP, EUR). Otherwise both null.
 11. Write in clear, simple English (except the opener, which is in the person's language).
 
@@ -173,6 +174,7 @@ export const SCAN_SCHEMA = {
 
 const CATEGORIES = new Set<Category>(SCAN_SCHEMA.properties.category.enum);
 const PRIORITIES = new Set<Priority>(["today", "week", "later", "none"]);
+const LEAD_CATEGORIES = new Set<Category>(["prospect", "past_client", "unclear"]);
 
 /** Enforce the rules on the AI's answer (quotes must really be the person's words, scores clamped…). */
 export function sanitiseScan(raw: ScanResult, req: BriefRequest): ScanResult {
@@ -192,8 +194,11 @@ export function sanitiseScan(raw: ScanResult, req: BriefRequest): ScanResult {
   );
   const category = CATEGORIES.has(raw.category) ? raw.category : "unclear";
   let priority: Priority = PRIORITIES.has(raw.priority) ? raw.priority : "later";
-  const isLead = Boolean(raw.isLead);
+  // Only these can be leads; friends, sellers, other agents and people who moved on never sit in the lists.
+  const isLead = Boolean(raw.isLead) && LEAD_CATEGORIES.has(category);
+  if (!isLead) priority = "none";
   if (brief.doNotContact) priority = "none";
+  brief.likelihood = Math.min(brief.likelihood, 95);
   // A lead is never hidden: if the AI calls it a lead, it gets at least "later".
   if (isLead && priority === "none" && !brief.doNotContact) priority = "later";
   return {
