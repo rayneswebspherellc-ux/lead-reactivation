@@ -18,6 +18,9 @@ const RESULTS_KEY = "lr.scan.v1";
 const PENDING_KEY = "lr.scan.pending.v1";
 const CHUNK = 200;
 const POLL_MS = 15_000;
+/** Read-now mode: conversations per request, and requests at once (about 48 conversations in flight). */
+const NOW_GROUP = 8;
+const NOW_PARALLEL = 6;
 
 export interface ScanProgress {
   total: number;
@@ -27,7 +30,7 @@ export interface ScanProgress {
   /** Leads the AI could not read, even on a second try. Shown to the agent, never hidden. */
   failedLeadIds: string[];
   running: boolean;
-  error?: "not_connected" | "rate_limited" | "failed" | "signed_out";
+  error?: "not_connected" | "rate_limited" | "failed" | "signed_out" | "paused";
 }
 
 /* ─── Storage (this browser only; "Delete everything" clears it) ─── */
@@ -83,6 +86,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   if (res.status === 401) throw new ScanError("signed_out");
   if (res.status === 503) throw new ScanError("not_connected");
   if (res.status === 429) throw new ScanError("rate_limited");
+  if (res.status === 402) throw new ScanError("paused");
   if (!res.ok) throw new ScanError("failed");
   return (await res.json()) as T;
 }
@@ -119,6 +123,61 @@ export async function runScan(
     opts.onProgress({ ...progress });
   };
 
+  /**
+   * Read straight away (OpenAI): small groups, several at a time, results
+   * shown as each group returns. A conversation that fails is tried again
+   * once; after that it is listed for the agent, never hidden.
+   */
+  const readNow = async (todo: ScanItem[]) => {
+    const queue: ScanItem[][] = [];
+    for (let i = 0; i < todo.length; i += NOW_GROUP) queue.push(todo.slice(i, i + NOW_GROUP));
+    let stop: ScanError | null = null;
+    const worker = async () => {
+      while (queue.length && !stop && !opts.signal.aborted) {
+        const group = queue.shift()!;
+        let answers: { key: string; answer?: unknown; failed?: true; retry?: boolean }[];
+        try {
+          ({ answers } = await post<{ answers: typeof answers }>("/api/scan/read", {
+            items: group.map((it) => ({ key: it.key, request: it.request })),
+          }));
+        } catch (e) {
+          const err = e instanceof ScanError ? e : new ScanError("failed");
+          if (err.reason === "failed" && group.some((g) => !failedOnce.has(g.key))) {
+            // The connection dropped: try this group once more, later.
+            for (const g of group) failedOnce.add(g.key);
+            queue.push(group);
+            continue;
+          }
+          if (err.reason === "failed") {
+            for (const g of group) failed.add(g.key);
+            update();
+            continue;
+          }
+          stop = err;
+          break;
+        }
+        const add: Record<string, ScanResult> = {};
+        const again: ScanItem[] = [];
+        for (const a of answers) {
+          const item = byKey.get(a.key);
+          if (!item) continue;
+          if ("answer" in a && looksLikeScan(a.answer)) add[item.leadId] = sanitiseScan(a.answer, item.request);
+          else if (!failedOnce.has(a.key)) {
+            failedOnce.add(a.key);
+            again.push(item);
+          } else failed.add(a.key);
+        }
+        if (again.length) queue.push(again);
+        Object.assign(have, add);
+        saveScanResults(add);
+        opts.onResults(add);
+        update();
+      }
+    };
+    await Promise.all(Array.from({ length: NOW_PARALLEL }, worker));
+    if (stop) throw stop;
+  };
+
   const submit = async (batch: ScanItem[]) => {
     for (let i = 0; i < batch.length && !opts.signal.aborted; i += CHUNK) {
       const chunk = batch.slice(i, i + CHUNK);
@@ -133,6 +192,13 @@ export async function runScan(
 
   try {
     update();
+    const first = await post<{ mode?: "now" | "batch" }>("/api/scan/status", {});
+    if (first.mode === "now") {
+      if (opts.send) await readNow(items.filter((i) => !have[i.leadId]));
+      progress.running = false;
+      update();
+      return;
+    }
     if (opts.send) {
       await submit(items.filter((i) => !have[i.leadId] && !pending[i.key]));
     }

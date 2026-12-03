@@ -128,25 +128,38 @@ describe("POST /api/read-lead", () => {
     expect(await res.json()).toEqual({ error: "not_connected" });
   });
 
-  it("returns a cleaned brief from the model", async () => {
-    await signedIn({ OPENAI_API_KEY: "test-key" });
+  it("Get The Full Picture uses OpenAI GPT-6.2 Astra (Responses API, strict JSON, store off) and cleans the answer", async () => {
+    await signedIn({ OPENAI_API_KEY: "test-key", ANTHROPIC_API_KEY: "unused" });
     const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(modelAnswer) } }] }), { status: 200 }),
+      new Response(
+        JSON.stringify({
+          status: "completed",
+          output: [
+            { type: "reasoning", summary: [] },
+            { type: "message", content: [{ type: "output_text", text: JSON.stringify(modelAnswer) }] },
+          ],
+          usage: { input_tokens: 900, output_tokens: 700 },
+        }),
+        { status: 200 },
+      ),
     );
     vi.stubGlobal("fetch", fetchMock);
     const res = await call(req);
     expect(res.status).toBe(200);
     const { brief } = (await res.json()) as { brief: Brief };
     expect(brief.evidence).toHaveLength(1);
-    const sent = JSON.parse(fetchMock.mock.calls[0]![1].body as string);
-    expect(sent.model).toBe("gpt-4o-mini");
-    expect(sent.response_format.json_schema.strict).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe("https://api.openai.com/v1/responses");
+    const sent = JSON.parse(init.body as string);
+    expect(sent.model).toBe("gpt-6.2-astra");
+    expect(sent.reasoning.effort).toBe("high");
+    expect(sent.text.format).toMatchObject({ type: "json_schema", strict: true, name: "lead_brief" });
     expect(sent.store).toBe(false);
-    expect(sent.messages[1].content).toContain("LEAD: Looking for a 2 bed in Dubai Marina");
+    expect(sent.input).toContain("LEAD: Looking for a 2 bed in Dubai Marina");
   });
 
   it("uses Claude when an Anthropic key is set, with structured output and no conversation in logs", async () => {
-    await signedIn({ ANTHROPIC_API_KEY: "test-key", OPENAI_API_KEY: "other" });
+    await signedIn({ ANTHROPIC_API_KEY: "test-key" });
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({

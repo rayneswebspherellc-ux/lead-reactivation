@@ -14,7 +14,7 @@ const SECTIONS: { title: string; body: (string | string[])[] }[] = [
     body: [
       [
         "Your chat files are opened on your own device. The files are never uploaded, and we never save your conversations.",
-        "When you press the button to let AI read your conversations, the quiet ones are sent through our server to our AI provider, Anthropic (Claude), to be read. We have them deleted there as soon as your results are in.",
+        "When you press the button, the conversations that have gone quiet are sent through our server to our AI provider, OpenAI, to be read. Neither we nor OpenAI use them to train AI, and we never store them.",
         "We never sell, share or rent your leads, and we never contact them.",
         "You can delete everything, including your account, with one button at any time.",
       ],
@@ -36,8 +36,8 @@ const SECTIONS: { title: string; body: (string | string[])[] }[] = [
   {
     title: "The AI Read",
     body: [
-      "Nothing is sent to AI until you press the button to ask for it. When you do, every conversation that has gone quiet and in which the other person wrote something (up to its latest 120 messages) is sent through our server to Anthropic, the maker of Claude, our AI provider. The AI tells you who is a real lead, how soon to contact them and why, with a summary, questions to think about and a starting message. Conversations that are still active, and large group chats, are not sent.",
-      "The conversations are sent with Anthropic's batch service, which keeps them until the reading is done. As soon as your browser has the results, we delete the batch at Anthropic; if that ever fails, Anthropic removes it after 29 days. Our server does not store or log the conversations or the answers; it only records how many conversations were read and how much AI was used. Anthropic's terms for its business API say it does not use this data to train its models, and it may keep it for a limited time for safety and abuse checks.",
+      "Nothing is sent to AI until you press the button. When you do, every conversation that has gone quiet and in which the other person wrote something (up to its latest 120 messages) is sent through our server to OpenAI, our AI provider. The AI tells you who is a real lead, how soon to contact them and why, with a summary, questions to think about and a starting message. Conversations that are still active, and large group chats, are not sent.",
+      "We ask OpenAI not to store the conversations or the answers (the API setting “store: false”). OpenAI's terms for its API say it does not use this data to train its models, and it may keep it for up to 30 days to watch for abuse. Our server does not store or log the conversations or the answers; it only records how many conversations were read and how much AI was used.",
       "If you ask for an in-depth read of one person, that one conversation is sent the same way and is not stored by us. We will update this page if we change AI provider.",
     ],
   },
@@ -49,7 +49,7 @@ const SECTIONS: { title: string; body: (string | string[])[] }[] = [
         "your email address (and, if you use Google, the account ID Google gives us, so you can sign in again)",
         "a sign-in session, stored only in a scrambled form, which ends after 30 days or when you sign out",
         "one-time email codes, stored only in a scrambled form, which expire after 10 minutes",
-        "a count of how many AI reads you used, and for each AI reading batch: its reference, when it ran, how many conversations it held and how much AI it used (never the conversations themselves)",
+        "a count of how many conversations the AI read for you and how much AI it used (never the conversations themselves)",
       ],
       "We never store passwords, because there are none. If we later let you save your lead list across devices, it will be encrypted with a key that belongs to your account alone, and we will update this page first.",
     ],
@@ -59,7 +59,7 @@ const SECTIONS: { title: string; body: (string | string[])[] }[] = [
     body: [
       [
         "Cloudflare hosts the app and its database.",
-        "Anthropic (Claude) reads your conversations when you ask it to.",
+        "OpenAI reads your conversations when you ask it to.",
         "Resend sends your sign-in code emails.",
         "Google handles “Continue with Google” sign-in if you choose it.",
       ],
@@ -75,7 +75,7 @@ const SECTIONS: { title: string; body: (string | string[])[] }[] = [
   {
     title: "Deleting Your Data",
     body: [
-      "Press “Delete everything” at the top of the app. It removes everything the app holds for you on your device and, when you are signed in, deletes any AI reading batches still at Anthropic, your account and all of its data from our database straight away. It cannot be undone. The export files on your own computer or phone are not touched.",
+      "Press “Delete everything” at the top of the app. It removes everything the app holds for you on your device and, when you are signed in, deletes your account and all of its data from our database straight away. It cannot be undone. The export files on your own computer or phone are not touched.",
     ],
   },
   {

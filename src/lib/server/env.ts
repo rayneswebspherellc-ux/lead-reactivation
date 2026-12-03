@@ -9,7 +9,12 @@ export interface ServerEnv {
   /** Model that reads every chat (default claude-haiku-5-5). */
   SCAN_MODEL?: string;
   OPENAI_API_KEY?: string;
+  /** "Get The Full Picture" model on OpenAI (default gpt-6.2-astra). */
   OPENAI_MODEL?: string;
+  /** Model that reads every chat on OpenAI (default gpt-6.2-sol). */
+  OPENAI_SCAN_MODEL?: string;
+  /** "openai" or "anthropic". Not set: OpenAI when its key is set. */
+  AI_PROVIDER?: string;
   DATA_ENCRYPTION_SECRET?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;

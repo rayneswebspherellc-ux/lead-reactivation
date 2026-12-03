@@ -3,6 +3,7 @@ import { POST as forgetRoute } from "../src/app/api/scan/forget/route";
 import { POST as resultsRoute } from "../src/app/api/scan/results/route";
 import { POST as startRoute } from "../src/app/api/scan/start/route";
 import { POST as statusRoute } from "../src/app/api/scan/status/route";
+import { POST as readRoute } from "../src/app/api/scan/read/route";
 import { sanitiseScan, scanItemFor, type ScanResult } from "../src/lib/ai/scan";
 import { Importer } from "../src/lib/import";
 import { createSession, userForGoogle } from "../src/lib/server/auth";
@@ -183,5 +184,45 @@ describe("/api/scan routes", () => {
     vi.stubGlobal("fetch", vi.fn());
     expect((await call(startRoute, { items: [{ ...item, key: "../x" }] })).status).toBe(400);
     expect((await call(startRoute, { items: [item] }, { origin: "https://evil.example" })).status).toBe(403);
+  });
+
+  it("with an OpenAI key, reads straight away with GPT-6.2 Sol, retries a busy moment, and records only token counts", async () => {
+    const raw = await signedIn({ OPENAI_API_KEY: "test-key" });
+    expect(await (await call(statusRoute, {})).json()).toEqual({ mode: "now", batches: [] });
+    let calls = 0;
+    const fetchMock = vi.fn(async () => {
+      calls++;
+      if (calls === 1) return new Response(JSON.stringify({ error: { code: "rate_limit_exceeded" } }), { status: 429, headers: { "retry-after": "0" } });
+      return new Response(
+        JSON.stringify({
+          status: "completed",
+          output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(answer) }] }],
+          usage: { input_tokens: 1200, output_tokens: 400 },
+        }),
+        { status: 200 },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await call(readRoute, { items: [item] });
+    expect(res.status).toBe(200);
+    const { answers } = await res.json();
+    expect(answers[0].key).toBe("labc123");
+    expect(answers[0].answer.priority).toBe("today");
+    const sent = JSON.parse((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body as string);
+    expect(sent.model).toBe("gpt-6.2-sol");
+    expect(sent.reasoning.effort).toBe("low");
+    expect(sent.store).toBe(false);
+    expect(sent.text.format.schema.required).toContain("isLead");
+    const rows = raw.prepare("SELECT items, input_tokens, output_tokens FROM scans").all();
+    expect(rows).toEqual([{ items: 1, input_tokens: 1200, output_tokens: 400 }]);
+    expect(JSON.stringify(raw.prepare("SELECT * FROM scans").all())).not.toContain("villa");
+  });
+
+  it("out of OpenAI credit: says paused, does not retry", async () => {
+    await signedIn({ OPENAI_API_KEY: "test-key" });
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: { code: "credit_balance_exhausted" } }), { status: 429 }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await call(readRoute, { items: [item] })).status).toBe(402);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

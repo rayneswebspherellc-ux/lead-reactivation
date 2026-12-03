@@ -192,7 +192,9 @@ export default function Dashboard({ outcome, quietDays }: { outcome: Outcome; qu
                     ? "This is not available yet. Please try again later."
                     : progress.error === "rate_limited"
                       ? "Today's limit is reached. Please try again tomorrow."
-                      : progress.error === "signed_out"
+                      : progress.error === "paused"
+                        ? "This is paused for a moment. Please try again later."
+                        : progress.error === "signed_out"
                         ? "Please sign in again to continue."
                         : "Something interrupted the search. Press the button to continue."}
                 </p>

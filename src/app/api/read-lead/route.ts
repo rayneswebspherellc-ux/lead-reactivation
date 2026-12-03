@@ -10,11 +10,12 @@ import {
 } from "@/lib/ai/brief";
 import { consumeAiQuota } from "@/lib/server/auth";
 import { context, forbidden, json, notConfigured, sameOrigin, unauthorised } from "@/lib/server/http";
+import { aiProvider, DEFAULT_DEEP_MODEL_OPENAI, openaiJson } from "@/lib/server/openai";
 
 export { sameOrigin };
 
 /**
- * Reads one dead lead with AI (Claude; OpenAI only if no Anthropic key is set), for a signed-in agent only. The browser sends
+ * "Get The Full Picture": an in-depth read of one lead (OpenAI GPT-6.2 Astra when an OpenAI key is set, else Claude), for a signed-in agent only. The browser sends
  * only that lead's trimmed transcript; nothing is stored or logged here.
  *
  * Guards: same-origin only, sign-in required (strangers cannot spend AI
@@ -29,7 +30,8 @@ export async function POST(request: Request) {
   const ctx = await context(request);
   if (!ctx) return notConfigured();
   if (!ctx.user) return unauthorised();
-  if (!ctx.env.ANTHROPIC_API_KEY && !ctx.env.OPENAI_API_KEY) return json({ error: "not_connected" }, 503);
+  const provider = aiProvider(ctx.env);
+  if (!provider) return json({ error: "not_connected" }, 503);
 
   if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY) return json({ error: "too_large" }, 413);
   let body: unknown;
@@ -44,9 +46,10 @@ export async function POST(request: Request) {
   if (typeof req === "string") return json({ error: "bad_request", detail: req }, 400);
   if (!(await consumeAiQuota(ctx.db, ctx.user.id))) return json({ error: "rate_limited" }, 429);
 
-  const raw = ctx.env.ANTHROPIC_API_KEY
-    ? await readWithClaude(ctx.env.ANTHROPIC_API_KEY, ctx.env.ANTHROPIC_MODEL, req)
-    : await readWithOpenAI(ctx.env.OPENAI_API_KEY!, ctx.env.OPENAI_MODEL, req);
+  const raw =
+    provider === "openai"
+      ? await readWithOpenAI(ctx.env.OPENAI_API_KEY!, ctx.env.OPENAI_MODEL, req)
+      : await readWithClaude(ctx.env.ANTHROPIC_API_KEY!, ctx.env.ANTHROPIC_MODEL, req);
   if (!raw) return json({ error: "ai_failed" }, 502);
   return json({ brief: sanitiseBrief(raw, req) });
 }
@@ -78,29 +81,17 @@ async function readWithClaude(apiKey: string, model: string | undefined, req: Br
   }
 }
 
-async function readWithOpenAI(key: string, model: string | undefined, req: BriefRequest): Promise<Brief | null> {
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: model ?? "gpt-4o-mini",
-      // Ask OpenAI not to keep this exchange for its own product use.
-      store: false,
-      temperature: 0.2,
-      response_format: { type: "json_schema", json_schema: BRIEF_SCHEMA },
-      messages: [
-        { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: transcriptForPrompt(req) },
-      ],
-    }),
-  }).catch(() => null);
-  if (!res || !res.ok) return null;
-  const data = (await res.json().catch(() => null)) as { choices?: { message?: { content?: string } }[] } | null;
-  const content = data?.choices?.[0]?.message?.content;
-  if (!content) return null;
-  try {
-    return JSON.parse(content) as Brief;
-  } catch {
-    return null;
-  }
+async function readWithOpenAI(apiKey: string, model: string | undefined, req: BriefRequest): Promise<Brief | null> {
+  const r = await openaiJson<Brief>({
+    apiKey,
+    model: model || DEFAULT_DEEP_MODEL_OPENAI,
+    instructions: SYSTEM_PROMPT,
+    input: transcriptForPrompt(req),
+    schemaName: "lead_brief",
+    schema: BRIEF_SCHEMA.schema as unknown as Record<string, unknown>,
+    // The careful read the agent asked for: think it through.
+    effort: "high",
+    maxOutputTokens: 20_000,
+  });
+  return r.ok ? r.value : null;
 }
