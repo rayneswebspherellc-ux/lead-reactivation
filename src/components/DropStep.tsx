@@ -168,8 +168,8 @@ export default function DropStep({
                 ))}
               </div>
               <p id={daysId} className="text-caption text-rws-text-secondary/60">
-                Then back through every chat, all the way to your very first one. Anyone still waiting for your reply is
-                always included.
+                You will see who is ready to buy, sell or rent, who to message first, what each person wanted, and the
+                message to send them.
               </p>
             </fieldset>
             <button
